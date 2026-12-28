@@ -8,11 +8,14 @@ CTF 杂项里最常见的一类隐写就是把数据藏进像素最低位：肉�
 但按「每像素取 1 bit」读出来就是一串文本。手工用 Stegsolve 点来点去很慢，
 而且位平面顺序、通道顺序、位序（MSB/LSB）只要错一个就读不出东西。
 
-本脚本提供三件事：
+本脚本提供以下能力：
   1. 按指定参数精确提取（通道 / 位平面 / 位序 / 通道布局 / 长度）；
-  2. 不给参数时自动穷举常见组合并打分排序，直接告诉你「最可能是这个」；
-  3. --plane N 把第 N 位平面画成 PNG（黑白图），用来肉眼找藏字；
-  4. --embed 反向把数据写进最低位（默认另存新文件）。
+  2. 按 --bits 提取/写入「混合位平面」：如 R1,G0,B2 表示每个像素依次取
+     红通道第 1 位、绿通道第 0 位、蓝通道第 2 位（各通道位号可以不同）；
+     --bits-auto 自动穷举 R/G/B 各位号 0-7 × 位序 × RGB/BGR 顺序并打分排序；
+  3. 不给参数时自动穷举常见组合并打分排序，直接告诉你「最可能是这个」；
+  4. --plane N 把第 N 位平面画成 PNG（黑白图），用来肉眼找藏字；
+  5. --embed 反向把数据写进最低位（默认另存新文件）。
 
 PNG 解码是自己实现的（zlib + 5 种行过滤 + 调色板），不依赖 Pillow。
 
@@ -23,6 +26,12 @@ PNG 解码是自己实现的（zlib + 5 种行过滤 + 调色板），不依赖 
 
     # 精确提取：R 通道第 0 位，LSB 位序，前 200 字节
     python -X utf8 lsb.py 图.png --channel R --bit 0 --bit-order lsb --count 200
+
+    # 混位提取：每个像素依次取 R 第1位、G 第0位、B 第2位，MSB 位序
+    python -X utf8 lsb.py 图.png --bits R1,G0,B2 --bit-order msb --count 64
+
+    # 不知道各通道用第几位时，自动穷举混位组合
+    python -X utf8 lsb.py 图.png --bits-auto
 
     # 结果写文件（默认只打印预览）
     python -X utf8 lsb.py 图.png --channel all --bit 0 -o out.bin
@@ -40,11 +49,14 @@ PNG 解码是自己实现的（zlib + 5 种行过滤 + 调色板），不依赖 
       调色板 PNG 会被展开成 RGBA，因此读到的是展开后的颜色，不是调色板索引。
     * 位平面可视化对调色板/灰度图只取 R 通道（灰度图 R=G=B，等价）。
     * 纯 Python 逐位循环，几十万像素以上会慢；自动模式只抽样前 1KB 做判断。
+    * 自动模式只枚举「各通道同一个位平面」的组合，不穷举各通道不同位的混位
+      （8^3 量级）；混位需显式用 --bits（如 R1,G0,B2）。
     * 不做「自适应/随机间隔」这类非线性 LSB（OpenStego 风格），只做顺序取位。
 """
 
 import argparse
 import math
+import re
 import struct
 import sys
 import zlib
@@ -577,13 +589,39 @@ def capacity_bits(img, channel):
     return img.width * img.height * len(offs)
 
 
-def extract_bits(img, offs, bit, bit_order, max_bytes, layout):
+def parse_bits_spec(spec):
+    """解析 --bits：R1,G0,B2 -> [(0,1),(1,0),(2,2)]（每项是 RGBA 偏移, 位号）。
+
+    允许逗号/空格混用；通道必须是 R/G/B/A，位号 0-7；整个串必须完全由这些
+    组合构成，避免 "R1G0B2" 之类被静默截断成前半段。
+    """
+    clean = re.sub(r"[\s,]+", "", (spec or "").upper())
+    pairs = re.findall(r"([RGBA])([0-7])", clean)
+    rebuilt = "".join("%s%d" % (ch, int(bit)) for ch, bit in pairs)
+    if not pairs or rebuilt != clean:
+        raise ImgError("--bits 格式应为 通道+位号 的逗号列表，例如 R1,G0,B2"
+                       "（通道 R/G/B/A，位号 0-7）")
+    return [(CH_OFF[ch], int(bit)) for ch, bit in pairs]
+
+
+def validate_bits_seq(img, seq):
+    """检查混位序列里的 A 通道在这张图上是否存在。"""
+    for off, bit in seq:
+        if off == 3 and not img.has_alpha:
+            raise ImgError("--bits 里用了 A（Alpha）通道，但这张图没有 Alpha"
+                           "（颜色类型 %d）" % img.color_type)
+
+
+def extract_bits(img, offs, bit, bit_order, max_bytes, layout, seq=None):
     """按 (通道顺序, 位平面, 位序) 取位并打包成字节。
 
     layout:
       row    —— 逐像素、逐通道（RGB 顺序）
       bgr    —— 逐像素，但通道顺序 B,G,R(,A)
       planar —— 先把 R 通道整张读完，再读 G，再读 B
+    seq:
+      若给出 [(RGBA 偏移, 位号), ...]，则忽略 offs/bit/layout，逐像素按
+      seq 的顺序依次取各通道的指定位（混位模式，如 R1,G0,B2）。
     """
     w, h = img.width, img.height
     data = img.rgba
@@ -591,6 +629,23 @@ def extract_bits(img, offs, bit, bit_order, max_bytes, layout):
     need = max_bytes * 8
     bits = []
     ap = bits.append
+
+    if seq is not None:
+        done = False
+        for y in range(h):
+            base = y * w * 4
+            for x in range(w):
+                idx = base + x * 4
+                for off, b in seq:
+                    ap(1 if (data[idx + off] & (1 << b)) else 0)
+                    if len(bits) >= need:
+                        done = True
+                        break
+                if done:
+                    break
+            if done:
+                break
+        return _pack_bits(bits, bit_order)
 
     if layout == "planar":
         for off in offs:
@@ -718,12 +773,87 @@ def run_auto(img, args):
     return 0
 
 
+def auto_scan_bits(img, sample_bytes=512):
+    """穷举混位组合：R/G/B 各通道位号 0-7（512 种）× 位序 × 逐像素 RGB/BGR。
+
+    返回 [(score, spec_text, bit_order, layout, raw)]，按评分降序。
+    spec_text 直接可以回填给 --bits（按逐像素读取顺序写），如 B2,G0,R1。
+    """
+    results = []
+    for layout in ("row", "bgr"):
+        for rb in range(8):
+            for gb in range(8):
+                for bb in range(8):
+                    if layout == "row":
+                        seq = [(0, rb), (1, gb), (2, bb)]
+                        spec = "R%d,G%d,B%d" % (rb, gb, bb)
+                    else:
+                        seq = [(2, bb), (1, gb), (0, rb)]
+                        spec = "B%d,G%d,R%d" % (bb, gb, rb)
+                    for order in ("lsb", "msb"):
+                        raw = extract_bits(img, None, 0, order, sample_bytes,
+                                           "row", seq=seq)
+                        if raw:
+                            results.append((score_bytes(raw), spec, order,
+                                            layout, raw))
+    results.sort(key=lambda r: r[0], reverse=True)
+    return results
+
+
+def run_bits_auto(img, args):
+    cap = capacity_bits(img, "all") // 8
+    print("图像: %s" % img.describe())
+    print("最大可提取（RGB 全部通道）: %d 字节" % cap)
+    print("")
+    if cap <= 0:
+        raise ImgError("图像为空，没有可提取的位")
+    sample = min(512, cap)
+    print("== 混位自动穷举（R/G/B 位号各 0-7 × 位序 lsb/msb × 逐像素顺序 RGB/BGR）==")
+    print("   共 8×8×8×2×2 = 2048 种组合，每种抽样前 %d 字节打分" % sample)
+    res = auto_scan_bits(img, sample)
+    if not res:
+        print("没有取到任何数据。")
+        return 0
+    print("")
+    print("== 混位候选（按评分从高到低）==")
+    for i, (score, spec, order, layout, raw) in enumerate(res[:6], 1):
+        order_name = "RGB" if layout == "row" else "BGR"
+        print("%d. 评分 %.2f | 混位=%s 位序=%s 逐像素顺序=%s"
+              % (i, score, spec, order, order_name))
+        runs = re.findall(rb"[ -~]{4,}", raw[:512])
+        if runs:
+            parts = []
+            for r in runs[:4]:
+                text = r.decode("ascii", "replace")
+                if len(text) > 80:
+                    text = text[:80] + "..."
+                parts.append(text)
+            print("   可读片段: " + " | ".join(parts))
+        else:
+            print("   hex 开头: " + raw[:24].hex(" "))
+        print("   复现: python -X utf8 lsb.py 图 --bits %s --bit-order %s --count 64"
+              % (spec, order))
+        print("")
+    if res[0][0] < 0.40:
+        print("提示: 最高分只有 %.2f，没找到明显的顺序混位藏数据。" % res[0][0])
+    return 0
+
+
 # ==================================================================== 各模式
 
 def do_extract(img, args):
+    seq = None
     ch = args.channel or "all"
-    offs = channel_offsets(img, ch)
-    cap = img.width * img.height * len(offs) // 8
+    offs = None
+    if args.bits:
+        seq = parse_bits_spec(args.bits)
+        validate_bits_seq(img, seq)
+        names = {0: "R", 1: "G", 2: "B", 3: "A"}
+        spec_text = ",".join("%s%d" % (names[off], bit) for off, bit in seq)
+        cap = img.width * img.height * len(seq) // 8
+    else:
+        offs = channel_offsets(img, ch)
+        cap = img.width * img.height * len(offs) // 8
     if args.count and args.count > 0:
         want = args.count
     else:
@@ -739,9 +869,14 @@ def do_extract(img, args):
               file=sys.stderr)
 
     print("图像: %s" % img.describe())
-    print("参数: 通道=%s 位平面=%d 位序=%s 布局=%s 长度=%d 字节"
-          % (ch, args.bit, args.bit_order, args.layout, want))
-    raw = extract_bits(img, offs, args.bit, args.bit_order, want, args.layout)
+    if seq is not None:
+        print("参数: 混位=%s 位序=%s 长度=%d 字节（逐像素按混位顺序取位）"
+              % (spec_text, args.bit_order, want))
+        raw = extract_bits(img, None, 0, args.bit_order, want, "row", seq=seq)
+    else:
+        print("参数: 通道=%s 位平面=%d 位序=%s 布局=%s 长度=%d 字节"
+              % (ch, args.bit, args.bit_order, args.layout, want))
+        raw = extract_bits(img, offs, args.bit, args.bit_order, want, args.layout)
     print("提取: %d 字节（评分 %.2f）" % (len(raw), score_bytes(raw)))
     print("")
     if args.output:
@@ -806,9 +941,17 @@ def do_embed(img, args):
     if not payload:
         raise ImgError("没有要写入的数据：用 -f 指定文件，或 --payload-text 给文本")
 
-    ch = args.channel or "all"
-    offs = channel_offsets(img, ch)
-    cap_bits = img.width * img.height * len(offs)
+    seq = None
+    offs = None
+    if args.bits:
+        seq = parse_bits_spec(args.bits)
+        validate_bits_seq(img, seq)
+        ch = "混位"
+        cap_bits = img.width * img.height * len(seq)
+    else:
+        ch = args.channel or "all"
+        offs = channel_offsets(img, ch)
+        cap_bits = img.width * img.height * len(offs)
     body = payload
     if args.length_header:
         # 长度头本身也要占 4 字节，且解码时按同一字节序读回
@@ -829,40 +972,60 @@ def do_embed(img, args):
                 bits.append((byte >> j) & 1)
 
     rgba = bytearray(img.rgba)
-    mask = 1 << args.bit
-    clear = 0xFF ^ mask
     total = len(bits)
     k = 0
     w, h = img.width, img.height
-    if args.layout == "planar":
-        for off in offs:
-            for i in range(w * h):
-                if k >= total:
-                    break
-                idx = i * 4 + off
-                rgba[idx] = (rgba[idx] & clear) | (bits[k] << args.bit)
-                k += 1
-            if k >= total:
-                break
-    else:
-        order = offs
-        if args.layout == "bgr":
-            order = [o for o in (2, 1, 0, 3) if o in offs]
+    if seq is not None:
+        # 混位写入：逐像素按 --bits 给出的 (通道,位号) 槽位依次填 bit
         done = False
         for y in range(h):
             base = y * w * 4
             for x in range(w):
                 idx = base + x * 4
-                for off in order:
+                for off, b in seq:
                     if k >= total:
                         done = True
                         break
-                    rgba[idx + off] = (rgba[idx + off] & clear) | (bits[k] << args.bit)
+                    slot = 1 << b
+                    rgba[idx + off] = ((rgba[idx + off] & (0xFF ^ slot))
+                                       | (bits[k] << b))
                     k += 1
                 if done:
                     break
             if done:
                 break
+    else:
+        mask = 1 << args.bit
+        clear = 0xFF ^ mask
+        if args.layout == "planar":
+            for off in offs:
+                for i in range(w * h):
+                    if k >= total:
+                        break
+                    idx = i * 4 + off
+                    rgba[idx] = (rgba[idx] & clear) | (bits[k] << args.bit)
+                    k += 1
+                if k >= total:
+                    break
+        else:
+            order = offs
+            if args.layout == "bgr":
+                order = [o for o in (2, 1, 0, 3) if o in offs]
+            done = False
+            for y in range(h):
+                base = y * w * 4
+                for x in range(w):
+                    idx = base + x * 4
+                    for off in order:
+                        if k >= total:
+                            done = True
+                            break
+                        rgba[idx + off] = (rgba[idx + off] & clear) | (bits[k] << args.bit)
+                        k += 1
+                    if done:
+                        break
+                if done:
+                    break
 
     if args.output:
         out = Path(args.output)
@@ -881,15 +1044,27 @@ def do_embed(img, args):
         raise ImgError("目标文件已存在：%s（要覆盖请加 --force）" % out)
     size = write_png(out, w, h, bytes(rgba), "rgba")
     print("图像: %s" % img.describe())
-    print("已写入 %d 字节（%d bit）到通道 %s 第 %d 位，位序 %s，布局 %s"
-          % (len(payload), total, ch, args.bit, args.bit_order, args.layout))
-    if args.length_header:
-        print("已附带 4 字节长度头（%s端）" % ("小" if args.endian == "little" else "大"))
-    print("输出: %s (%dx%d RGBA, %d 字节)" % (out, w, h, size))
-    print("提取回来: python -X utf8 lsb.py \"%s\" --channel %s --bit %d "
-          "--bit-order %s --layout %s%s"
-          % (out, ch, args.bit, args.bit_order, args.layout,
-             " --count %d" % (len(payload) + 4) if args.length_header else ""))
+    if seq is not None:
+        names = {0: "R", 1: "G", 2: "B", 3: "A"}
+        spec_text = ",".join("%s%d" % (names[off], bit) for off, bit in seq)
+        print("已写入 %d 字节（%d bit）到混位 %s，位序 %s"
+              % (len(payload), total, spec_text, args.bit_order))
+        if args.length_header:
+            print("已附带 4 字节长度头（%s端）" % ("小" if args.endian == "little" else "大"))
+        print("输出: %s (%dx%d RGBA, %d 字节)" % (out, w, h, size))
+        print("提取回来: python -X utf8 lsb.py \"%s\" --bits %s --bit-order %s%s"
+              % (out, spec_text, args.bit_order,
+                 " --count %d" % (len(payload) + 4) if args.length_header else ""))
+    else:
+        print("已写入 %d 字节（%d bit）到通道 %s 第 %d 位，位序 %s，布局 %s"
+              % (len(payload), total, ch, args.bit, args.bit_order, args.layout))
+        if args.length_header:
+            print("已附带 4 字节长度头（%s端）" % ("小" if args.endian == "little" else "大"))
+        print("输出: %s (%dx%d RGBA, %d 字节)" % (out, w, h, size))
+        print("提取回来: python -X utf8 lsb.py \"%s\" --channel %s --bit %d "
+              "--bit-order %s --layout %s%s"
+              % (out, ch, args.bit, args.bit_order, args.layout,
+                 " --count %d" % (len(payload) + 4) if args.length_header else ""))
     return 0
 
 
@@ -908,6 +1083,14 @@ USAGE = """lsb.py -- PNG/BMP 最低有效位（LSB）隐写提取 / 写入 / 位
   python -X utf8 lsb.py 图.png --channel R --bit 0 --count 200
         精确提取：R 通道第 0 位，前 200 字节
 
+  python -X utf8 lsb.py 图.png --bits R1,G0,B2 --bit-order msb --count 64
+        混位提取：每个像素依次取 R 第1位、G 第0位、B 第2位，MSB 位序
+        （--channel/--bit/--layout 在这种模式下被忽略）
+
+  python -X utf8 lsb.py 图.png --bits-auto
+        不知道各通道用哪一位时：穷举 R/G/B 位号 0-7 × 位序 × RGB/BGR，
+        每种抽样前 512 字节打分，按分数列出候选与复现命令
+
   python -X utf8 lsb.py 图.png --channel all --bit 0 -o out.bin
         结果写到文件（不加 -o 只打印预览）
 
@@ -923,6 +1106,8 @@ USAGE = """lsb.py -- PNG/BMP 最低有效位（LSB）隐写提取 / 写入 / 位
 参数
   --channel R|G|B|A|all   取哪些通道（提取默认 all，可视化默认 R）
   --bit 0-7               取每个通道字节的第 N 位（0 = 最低位）
+  --bits R1,G0,B2         混位模式：逐像素按列表顺序取各通道指定位；优先于 --channel/--bit/--layout
+  --bits-auto             自动穷举混位组合（R/G/B 位号各 0-7 × 位序 × RGB/BGR 顺序）
   --bit-order lsb|msb     先读到的位放到输出字节的低位 / 高位
   --layout row|bgr|planar 逐像素 RGB / 逐像素 BGR / 先整张 R 再 G 再 B
   --count N               提取多少字节（0 = 全部容量）
@@ -937,6 +1122,9 @@ USAGE = """lsb.py -- PNG/BMP 最低有效位（LSB）隐写提取 / 写入 / 位
 已知限制
   PNG 仅 8-bit、非隔行；16-bit / Adam7 隔行会明确报错。
   调色板 PNG 会先展开成 RGBA，读到的是展开后的颜色而不是索引。
+  无参数自动模式只尝试「各通道用同一个位平面(0/1)」的组合；
+  题目提示「R 第1位 / G 第0位 / B 第2位」这种混位时，用 --bits 指定，
+  或直接 --bits-auto 自动穷举混位（速度较慢，约几秒到十几秒）。
   只处理「顺序取位」，不支持随机间隔 / 自适应 LSB。
 """
 
@@ -949,6 +1137,11 @@ def build_parser():
     ap.add_argument("--channel", choices=["R", "G", "B", "A", "all", "rgba"],
                     help="通道（提取默认 all，--plane 默认 R）")
     ap.add_argument("--bit", type=int, default=0, help="位平面 0-7（0=最低位）")
+    ap.add_argument("--bits",
+                    help="混位模式，如 R1,G0,B2：逐像素按列表顺序取各通道指定位"
+                         "（优先于 --channel/--bit/--layout）")
+    ap.add_argument("--bits-auto", action="store_true", dest="bits_auto",
+                    help="自动穷举混位组合（R/G/B 位号各 0-7 × 位序 lsb/msb × RGB/BGR 顺序）")
     ap.add_argument("--bit-order", choices=["lsb", "msb"], default="lsb",
                     dest="bit_order", help="位序（默认 lsb）")
     ap.add_argument("--layout", choices=["row", "bgr", "planar"], default="row",
@@ -984,15 +1177,23 @@ def main(argv=None):
     if args.bit_order not in ("lsb", "msb"):
         print("错误: --bit-order 只能是 lsb/msb", file=sys.stderr)
         return 2
+    if args.bits_auto and args.bits:
+        print("错误: --bits-auto 与 --bits 不能同时使用", file=sys.stderr)
+        return 2
+    if args.bits_auto and args.embed:
+        print("错误: --bits-auto 只用于扫描提取，不能和 --embed 一起使用", file=sys.stderr)
+        return 2
     try:
         img = load_image(args.image)
         if args.plane is not None:
             return do_plane(img, args)
         if args.embed:
             return do_embed(img, args)
+        if args.bits_auto:
+            return run_bits_auto(img, args)
         if args.channel is None and args.count == 0 and args.bit == 0 \
                 and args.bit_order == "lsb" and args.layout == "row" \
-                and not args.output and not args.hex:
+                and not args.bits and not args.output and not args.hex:
             return run_auto(img, args)
         return do_extract(img, args)
     except ImgError as exc:

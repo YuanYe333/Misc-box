@@ -2,7 +2,7 @@
 
 > CTF「杂项（Misc）」一站式工具箱 —— **一键配置环境，点开即用**。
 >
-> 七大分类、20 个工具，每个工具都带功能说明、使用教程和踩坑提醒。
+> 七大分类、50 个工具条目，每个工具都带功能说明、使用教程和踩坑提醒。
 
 <p align="center">
   <b>环境配置</b> · <b>编码识别</b> · <b>隐写</b> · <b>压缩包与文件修复</b> · <b>流量分析</b> · <b>取证</b> · <b>OSINT</b>
@@ -46,7 +46,7 @@ python -X utf8 03-隐写\pngcheck\...   # 例：见具体工具页
 | 1 | [环境配置](01-环境配置/README.md) | 第一次用、换电脑、某个工具突然打不开 | 环境自检、Python、Java |
 | 2 | [编码识别](02-编码识别/README.md) | 拿到一堆不知是什么的乱码 | **CyberChef**（离线版） |
 | 3 | [隐写](03-隐写/README.md) | 拿到图片/音频，肉眼看不出问题 | pngcheck、imgsize、StegSolve、ExifTool |
-| 4 | [压缩包与文件修复](04-压缩包与文件修复/README.md) | 拿到压缩包（最高频） | 7-Zip、ARCHPR、john、hashcat、Perl |
+| 4 | [压缩包与文件修复](04-压缩包与文件修复/README.md) | 拿到压缩包（最高频） | 7-Zip、ARCHPR、bkcrack、john、hashcat、Perl |
 | 5 | [流量分析](05-流量分析/README.md) | 拿到 `.pcap` / `.pcapng` | **Wireshark / tshark**、nmap |
 | 6 | [取证](06-取证/README.md) | 固件、磁盘镜像、内存镜像 | binwalk、foremost、**Volatility 3** |
 | 7 | [OSINT](07-OSINT/README.md) | 域名/邮箱/子域公开信息收集 | theHarvester |
@@ -86,6 +86,7 @@ python -X utf8 03-隐写\pngcheck\...   # 例：见具体工具页
 | --- | --- | --- |
 | 7-Zip | 26.03 系统 / 24.09 便携 | 解压、诊断结构、伪加密判断 |
 | ARCHPR | 4.66 | 图形界面口令恢复（字典/掩码/暴力/明文攻击） |
+| bkcrack | 1.7.1 | ZIP 传统加密（ZipCrypto）已知明文攻击：反推密钥、解密、改密码、恢复口令 |
 | john the Ripper | 1.9.0-jumbo-1 | `zip2john` / `rar2john` / `7z2john` 提取哈希 |
 | hashcat | 7.1.2 | GPU 爆破，300+ 哈希类型 |
 | Hashcat 面板 | 1.0 | hashcat 图形外壳，内置「压缩包 → 提取哈希」 |
@@ -146,11 +147,12 @@ D:\杂项工具\
 │   ├── cache\                   ← Volatility 符号缓存等
 │   └── work\                    ← 临时工作区；runs\ 下是每次运行的输出
 │
-├── ARCHPR\  binwalk\  foremost\  hashcat\  hashcat面板\
+├── ARCHPR\  binwalk\  bkcrack\  foremost\  hashcat\  hashcat面板\
 ├── john\    pngcheck\ StegSolve\ CTF-tools\
-├── _脚本\                       ← imgsize.py 等自研脚本
-├── _下载包\                     ← 下载脚本（fetch.ps1 等）
+├── _脚本\                       ← 仅存新脚本的契约说明（CONTRACT.md）
+├── _下载包\                     ← 安装包与下载脚本（fetch.ps1 等）
 ├── _安装包\                     ← 留作复装用
+├── _测试\                       ← 第三方测试方案与只读自检脚本
 └── _迁移记录\                   ← SHA256 清单
 ```
 
@@ -325,6 +327,7 @@ Volatility 的符号缓存默认写在 `%APPDATA%`，不可写时会崩。
 | CyberChef / Volatility 3 / theHarvester / nmap | Apache-2.0 / GPL / NPSL 等，见各自仓库 |
 | 7-Zip / pngcheck / foremost / binwalk | LGPL / MIT / 自定义开源许可 |
 | hashcat / john the Ripper | MIT / GPL-2.0 |
+| bkcrack | zlib/libpng License（见 `bkcrack\license.txt`） |
 | Strawberry Perl | Perl Artistic License |
 | Wireshark | GPL-2.0 |
 

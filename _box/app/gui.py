@@ -46,6 +46,18 @@ FIELD_HINTS = {
     "crc": "目标 CRC32，十六进制如 1a2b3c4d",
     "len": "长度，如 4",
     "fmt": "哈希格式，如 raw-md5",
+    "entry": "ZIP 内条目名（-L 可查）",
+    "plain": "明文文件绝对路径",
+    "plainzip": "放着明文的 ZIP 绝对路径",
+    "plainentry": "明文在 -P ZIP 里的条目名",
+    "offset": "偏移，如 0（可负）",
+    "hex": "十六进制字节，如 504b0304",
+    "k1": "Keys 的 X（第 1 段）",
+    "k2": "Keys 的 Y（第 2 段）",
+    "k3": "Keys 的 Z（第 3 段）",
+    "newpass": "要设置的新密码",
+    "range": "长度或范围，如 4..8",
+    "charset": "字符集，如 ?l?d",
 }
 
 
@@ -550,7 +562,7 @@ class MiscBoxApp(tk.Tk):
             row = tk.Frame(self._field_frame, bg=PANEL)
             row.pack(fill="x", pady=(4, 0))
             tk.Label(row, text="{%s}" % name, bg=PANEL, fg=OK,
-                     font=("Consolas", 9), width=8, anchor="w").pack(side="left")
+                     font=("Consolas", 9), width=12, anchor="w").pack(side="left")
             var = tk.StringVar()
             ent = tk.Entry(row, textvariable=var, bg=CARD, fg=TEXT, relief="flat",
                            insertbackground=TEXT, font=("Consolas", 9))

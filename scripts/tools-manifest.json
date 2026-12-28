@@ -2,8 +2,8 @@
   "meta": {
     "name": "MiscBox tools manifest",
     "version": "1.0.0",
-    "updated": "2026-10-24",
-    "note": "Download manifest for bootstrap.ps1. All URLs were probed live on 2026-10-24; SHA256 is checked when present, empty means the vendor publishes no stable hash for that asset.",
+    "updated": "2026-12-28",
+    "note": "Download manifest for bootstrap.ps1. All URLs were probed live on 2026-10-24; bkcrack was added and its v1.7.1 win64 asset downloaded and verified on 2026-12-28. SHA256 is checked when present, empty means the vendor publishes no stable hash for that asset.",
     "sha256_policy": "sha256 is filled only where this project verified the exact bytes by downloading and using them. hashcat and nmap publish a PGP signature (.asc) rather than a stable hash file, so their sha256 is intentionally blank; bootstrap still verifies the archive extracts and the entry point runs. Never hand-type a hash you did not compute from the real file."
   },
   "defaults": {
@@ -72,6 +72,20 @@
       "entry": "john-1.9.0-jumbo-1-win64/run/john.exe",
       "auto": true,
       "note": "Provides zip2john / rar2john hash extractors."
+    },
+    {
+      "id": "bkcrack",
+      "name": "bkcrack 1.7.1",
+      "category": "archive",
+      "version": "1.7.1",
+      "url": "https://github.com/kimci86/bkcrack/releases/download/v1.7.1/bkcrack-1.7.1-win64.zip",
+      "asset": "bkcrack-1.7.1-win64.zip",
+      "sha256": "260551e09fb8dea0a24e849133dcd0c5b18ff11a69ef1f4c00012cbd2255fd2d",
+      "extract": "zip",
+      "target": "bkcrack",
+      "entry": "bkcrack.exe",
+      "auto": true,
+      "note": "ZipCrypto known-plaintext attack tool. The zip wraps everything in a bkcrack-1.7.1-win64/ folder; bootstrap flattens it to bkcrack/bkcrack.exe."
     },
     {
       "id": "7zip",

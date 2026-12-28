@@ -1,0 +1,32 @@
+{
+  "id": "pngzlib",
+  "category": "stego",
+  "name": "PNG 多 zlib 流提取",
+  "name_en": "pngzlib.py",
+  "summary": "从 PNG 的 IDAT 里顺序解出多段 zlib，把隐藏图片/数据还原成文件。",
+  "when": "binwalk 在 PNG 里除 0x29 外还报出 zlib，怀疑 IDAT 中拼接了第二段压缩流时。",
+  "usage": [
+    {
+      "title": "只分析有几段 zlib",
+      "code": "python -X utf8 pngzlib.py 图.png"
+    },
+    {
+      "title": "把隐藏流提取到目录",
+      "code": "python -X utf8 pngzlib.py 图.png -o outdir"
+    },
+    {
+      "title": "覆盖已有产物",
+      "code": "python -X utf8 pngzlib.py 图.png -o outdir --force"
+    }
+  ],
+  "params": [
+    {"flag": "-o, --output", "desc": "输出目录；不给就只分析、不写文件"},
+    {"flag": "--force", "desc": "输出文件已存在时允许覆盖"}
+  ],
+  "pitfalls": [
+    "每张 PNG 在 0x29 附近都会有一段的 zlib（IDAT 像素数据本身），binwalk 报它是正常误报；只有第二段及以后才是异常隐藏流。",
+    "IDAT 分块之间的块头（长度+IDAT）和 4 字节 CRC 不算压缩数据，必须先把所有 IDAT 数据拼起来再解；直接拿文件里 0x105730 处的原始字节去 zlib 解压会失败。",
+    "能不能把隐藏流自动还原成图片，取决于解压长度和每行 filter 字节是否与 IHDR 的宽高/颜色类型匹配；只支持 8-bit 非隔行 PNG，不匹配就只导出原始数据文件。"
+  ],
+  "next": ["binwalk", "pngcheck", "lsb"]
+}

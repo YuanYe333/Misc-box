@@ -170,6 +170,7 @@ function Add-ToolCheck {
 Add-ToolCheck '7zip' '7-Zip' 'archive' 'C:\Program Files\7-Zip\7z.exe' 'Install 7-Zip, or keep the portable copy under CTF-tools\7zip.'
 Add-ToolCheck '7zip-portable' '7-Zip portable 24.09' 'archive' 'CTF-tools\7zip\7z.exe' 'Optional portable copy.'
 Add-ToolCheck 'archpr' 'ARCHPR 4.66' 'archive' 'ARCHPR\ARCHPR.loader.exe' 'Commercial tool, not redistributable; supply your own copy.'
+Add-ToolCheck 'bkcrack' 'bkcrack 1.7.1' 'archive' 'bkcrack\bkcrack.exe' 'Download bkcrack-1.7.1-win64.zip from github.com/kimci86/bkcrack/releases'
 Add-ToolCheck 'john' 'John the Ripper jumbo' 'archive' 'john\john-1.9.0-jumbo-1-win64\run\john.exe' 'Download john-1.9.0-jumbo-1-win64.zip from openwall.com'
 Add-ToolCheck 'hashcat' 'hashcat 7.1.2' 'archive' 'hashcat\hashcat.exe' 'Download hashcat-7.1.2.7z from hashcat.net'
 
@@ -188,9 +189,9 @@ Add-ToolCheck 'cyberchef' 'CyberChef 11.5.0' 'code' (Join-Path (Get-CatDir '02')
 Add-ToolCheck 'stegsolve' 'StegSolve 1.4' 'stego' 'StegSolve\StegSolve-1.4.jar' 'Needs Java. Place StegSolve-1.4.jar under StegSolve\.'
 Add-ToolCheck 'pngcheck' 'pngcheck suite' 'stego' 'pngcheck\pngcheck.exe' 'Download pngcheck-3.0.3.zip and build, or copy the binaries.'
 Add-ToolCheck 'exiftool' 'ExifTool 13.59' 'stego' 'CTF-tools\exiftool\exiftool.exe' 'Download exiftool from exiftool.org'
-$scriptDir = Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '_*' -and (Test-Path (Join-Path $_.FullName 'imgsize.py')) } | Select-Object -First 1
-if ($scriptDir) { Add-Check 'imgsize' 'imgsize.py' 'stego' 'ok' (Join-Path $scriptDir.FullName 'imgsize.py') }
-else { Add-Check 'imgsize' 'imgsize.py' 'stego' 'miss' 'imgsize.py not found' 'Ships with the toolbox under the script folder.' }
+$imgsize = Join-Path (Join-Path (Get-CatDir '03') 'scripts') 'imgsize.py'
+if (Test-Path -LiteralPath $imgsize) { Add-Check 'imgsize' 'imgsize.py' 'stego' 'ok' $imgsize }
+else { Add-Check 'imgsize' 'imgsize.py' 'stego' 'miss' 'imgsize.py not found' 'Ships with the toolbox at 03-<category>\scripts\imgsize.py.' }
 
 # --- forensics ---
 Add-ToolCheck 'binwalk' 'binwalk 2.3.4' 'forensics' 'binwalk\binwalk.bat' 'See docs: needs a Windows patch before it installs.'

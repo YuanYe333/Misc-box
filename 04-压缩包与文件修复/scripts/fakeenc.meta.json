@@ -3,22 +3,26 @@
   "category": "archive",
   "name": "伪加密判定",
   "name_en": "fakeenc.py",
-  "summary": "判定 ZIP/RAR 是不是伪加密，ZIP 可一键清标志位直接解压。",
-  "when": "压缩包要密码，但怀疑只是标志位被改（CTF 十次有八次是假的）。",
+  "summary": "判定 ZIP/RAR4/RAR5/7Z 的伪加密；ZIP 与 RAR4 可一键清标志位直接解压。",
+  "when": "压缩包要密码，但怀疑只是标志位被改；支持 ZIP/RAR4/RAR5/7Z，RAR5/7Z 只判定不修复。",
   "usage": [
     {
-      "title": "先判定",
+      "title": "先判定（ZIP / RAR / 7z）",
       "code": "python -X utf8 fakeenc.py 可疑.zip"
     },
     {
-      "title": "清除伪加密",
-      "code": "python -X utf8 fakeenc.py 可疑.zip -o 明文.zip"
+      "title": "判定 RAR4 并修复伪加密",
+      "code": "python -X utf8 fakeenc.py 可疑.rar -o 明文.rar"
+    },
+    {
+      "title": "判定 7z（只判定）",
+      "code": "python -X utf8 fakeenc.py 可疑.7z"
     }
   ],
   "params": [
     {
       "flag": "-o",
-      "desc": "清除伪加密后另存（仅 ZIP）"
+      "desc": "清除伪加密后另存（仅 ZIP / RAR4；RAR5、7Z 只判定）"
     },
     {
       "flag": "--force",
@@ -26,9 +30,10 @@
     }
   ],
   "pitfalls": [
-    "真加密（数据区确实是密文）无法破解，只报告",
-    "ZIP 的 AES 加密（method 99）不处理",
-    "RAR 只做检测不做修复（改了容易彻底坏掉）"
+    "真加密（数据区确实是密文）无法破解，只报告；RAR5/7Z 加密还要用 7z2john 提哈希后跑 john/hashcat",
+    "RAR5 和 7Z 只判定不自动修复，判定依赖 7z.exe（优先用工具箱自带的）",
+    "RAR4 只处理文件头 LHD_PASSWORD(0x0004) 标志位造假；如果整个头部被加密（MHD_PASSWORD）或数据确实被加密，会判成真加密",
+    "ZIP 的 AES 加密（method 99）不处理"
   ],
   "next": [
     "archpr",

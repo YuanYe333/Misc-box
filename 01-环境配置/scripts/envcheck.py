@@ -23,6 +23,7 @@ EXTERNAL = [
     ("nmap",        "nmap",              "nmap（端口扫描）", False),
     ("hashcat",     "hashcat",           "hashcat（GPU 爆破）", False),
     ("john",        "john",              "John the Ripper（CPU 爆破）", False),
+    ("bkcrack",     "bkcrack",           "bkcrack（ZIP 已知明文攻击）", False),
     ("exiftool",    "exiftool",          "exiftool（元数据读写）", False),
     ("perl",        "perl",              "Strawberry Perl（部分 CTF 脚本依赖）", False),
     ("binwalk",     "binwalk",           "binwalk（固件/嵌套文件分析）", False),
@@ -86,6 +87,13 @@ def locate(exe, root=None):
     names = [exe]
     if not exe.lower().endswith(".exe"):
         names.append(exe + ".exe")
+    # 工具箱根目录下的同名单文件工具（如 bkcrack\bkcrack.exe、hashcat\hashcat.exe）
+    if root:
+        for name in names:
+            for cand in (os.path.join(root, name),
+                         os.path.join(root, exe, name)):
+                if os.path.isfile(cand):
+                    return cand
     for base in _candidate_dirs(root):
         for name in names:
             # 直接看该目录，以及一层子目录（如 7-Zip/7z.exe、bin/xxx.exe）
@@ -104,6 +112,7 @@ VERSION_ARGS = {
     "nmap": [["--version"]],
     "hashcat": [["--version"]],
     "john": [["--list=build-info"], ["--version"]],
+    "bkcrack": [["--version"]],
     "exiftool": [["-ver"]],
     "perl": [["-v"], ["--version"]],
     "binwalk": [["--help"]],

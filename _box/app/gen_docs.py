@@ -226,10 +226,10 @@ pngcheck 会报 `No errors detected`——完全查不出来。**所以必须配
 ### 3. 长宽篡改：imgsize.py
 
 ```powershell
-# 拖拽：把图片拖到 _脚本\\imgsize.bat 上
+# 拖拽：把图片拖到 03-隐写\\scripts\\imgsize.bat 上
 # 命令行：
 $env:LOCALAPPDATA\\Python\\pythoncore-3.14-64\\python.exe -X utf8 ^
-  D:\\杂项工具\\_脚本\\imgsize.py 题目.png
+  D:\\杂项工具\\03-隐写\\scripts\\imgsize.py 题目.png
 ```
 
 原理：用「实际像素数据量 ÷ 每像素字节数」反推真实高度，
@@ -295,7 +295,7 @@ cd D:\\杂项工具\\foremost
 3. 7z t            测完整性，判断是不是文件损坏
 4. 判断类型：
    ├─ 伪加密     → 改标志位（见下）
-   ├─ 真加密     → john 提哈希 → hashcat / ARCHPR
+   ├─ 真加密     → 有已知明文用 bkcrack；否则 john 提哈希 → hashcat / ARCHPR
    ├─ 分卷缺失   → 补全分卷
    ├─ 头部损坏   → 手工修文件头
    └─ 嵌套       → 逐层解
@@ -332,7 +332,7 @@ ZIP 伪加密的本质是**通用位标记（general purpose bit flag）第 0 �
 2. 注意**中央目录里也有同样的 flag**，两处都要改。
 3. 改完 `7z t` 验证。
 
-### 真加密：两条路线
+### 真加密：四条路线
 
 **路线 A：ARCHPR（图形，快）**
 
@@ -371,6 +371,20 @@ cd D:\\杂项工具\\hashcat
 双击 `hashcat面板\\程序\\HashcatPanel.exe` → 选压缩包 → 点「提取哈希」
 （自动调 john 并选好 -m）→ 选字典 → 开始破解。
 
+**路线 D：bkcrack（有已知明文，秒破）**
+
+只对 ZIP 传统加密（ZipCrypto）有效：`bkcrack -L 题目.zip` 显示 ZipCrypto 才打得了；
+AES 加密（7-Zip 显示 AES/AE-1/AE-2）用不了。先找至少 8 字节连续已知明文
+（另一份未加密的原文件、已知文件头如 PNG/ZIP、或压缩后的数据），再：
+
+```powershell
+cd D:\\杂项工具\\bkcrack
+.\\bkcrack.exe -L 题目.zip                                      # 先看条目与加密方式
+.\\bkcrack.exe -C 题目.zip -c 密文条目名 -p D:\\work\\普通.txt    # 已知明文攻击，输出 Keys
+.\\bkcrack.exe -C 题目.zip -k X Y Z -U D:\\work\\unlocked.zip 123456   # 密钥改密码，另存新包
+.\\bkcrack.exe -C 题目.zip -k X Y Z -r 4..8 ?l?d               # 由密钥枚举还原原口令
+```
+
 ### 文件头修复
 
 | 损坏类型 | 表现 | 修法 |
@@ -397,6 +411,8 @@ cmd /c copy /b 题目.zip.001 + 题目.zip.002 合并.zip
 4. **hashcat 必须在自己的目录下运行**：否则找不到 `OpenCL\\`。
 5. **hashcat 吃不了 .zip**：必须先提哈希，直接丢 zip 会报 `Signature unmatched`。
 6. **ARCHPR 是绿化版**：目录里有历史 CrashLog，崩溃就换 hashcat 路线。
+7. **bkcrack 只打 ZipCrypto**：AES 包用不了；明文位置不对会报 `Could not find the keys`，用 `-o` 调偏移或 `-x` 补已知字节。
+8. **bkcrack 的 Keys 不是口令**：X Y Z 是内部密钥，要原口令只能用 `-r` 按字符集枚举（没有字典模式）。
 
 ## 下一步
 

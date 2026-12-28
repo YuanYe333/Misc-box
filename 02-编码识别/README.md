@@ -72,122 +72,6 @@ From Quoted Printable
 
 `imgsize.py` 也能处理部分文本场景（比如 `.txt` 里塞的是图片字节流时，先看长度规律）。
 
-## 常见 CTF 题型与对应解法
-
-下面这些是 Misc 编码题出现频率最高的形态，按「看到什么 → 怎么下手」整理：
-
-| 题面特征 | 解法 | CyberChef 操作 |
-| --- | --- | --- |
-| 一串 `%E4%BD%A0%E5%A5%BD` | URL 解码一次 | `URL Decode` |
-| `%25E4%25BD%25A0` | 被 URL 编码了两次，解两遍 | `URL Decode` ×2 |
-| 全大写 + `=` 结尾，字符集是 `A-Z2-7` | Base32 | `From Base32` |
-| 含 `+` `/` 和 `=`，长度是 4 的倍数 | Base64 | `From Base64` |
-| 含 `-` `_` 而非 `+` `/` | URL-safe Base64 | `From Base64` 勾 `Alphabet: A-Za-z0-9-_` |
-| 只含 `0-9A-F`，长度偶数 | Hex | `From Hex` |
-| 只有 `.` `-` 空格 `/` | 摩斯电码 | `From Morse Code` |
-| 一堆 `+-<>[].,` | Brainfuck | `Brainfuck` |
-| 一堆 `Ook. Ook?` | Ook! | `Ook!` |
-| `%u0061%u0062` | Unicode 转义 | `Unescape Unicode Characters` |
-| `&#20320;&#22909;` | HTML 实体（十进制） | `From HTML Entity` |
-| `&#x4F60;&#x597D;` | HTML 实体（十六进制） | `From HTML Entity` |
-| 全是 emoji | base100 / AAencode | `From Base100` 或先转义 |
-| 中文「佛曰」「如是我闻」 | 与佛论禅 | 在线工具（CyberChef 无内置） |
-| 一串数字 `12 34 56` | 可能是 ASCII 十进制 | `From Decimal` |
-| `\x41\x42` | 十六进制转义串 | `From Escape Sequence` |
-
-### 多层嵌套怎么剥
-
-CTF 常把 3~5 层编码串起来。**不要凭感觉猜顺序**，按这个流程走：
-
-1. 先把密文粘进 CyberChef，点一次 **Magic**，看它给出的候选里有没有「输出看起来像另一种编码」的。
-2. 如果没有，就看**字符集**判断最外层：
-   - 只有 `0-9a-f` → 先 `From Hex`
-   - 有 `=` 结尾、字符集是 Base64 → 先 `From Base64`
-   - 全是 `%XX` → 先 `URL Decode`
-3. 解一层后，把结果**再粘回 Input 重新 Magic**。很多人失败是因为在同一个 Recipe 里硬拖，
-   中间结果不对时无法回头。
-4. 解到出现 `flag{` / `ctf{` / 可读英文就停。
-
-### 编码识别不了时的兜底
-
-- **看熵**：CyberChef 的 `Entropy` 操作能看信息熵，高熵多半是加密/压缩过，不是简单编码。
-- **看长度规律**：长度是 4 的倍数 → Base64 家族；是 8 的倍数 → 可能是 DES 块；
-  奇数长度 → 大概率 Hex 缺位或自定义码表。
-- **自定义码表**：题目给一张映射表（比如 A→Q）时，用 `Substitute` 操作按表替换，
-  不要手动一个个改。
-
-## 本地补充工具（命令行脚本）
-
-除了 CyberChef，本分类还带 5 个纯 Python 脚本，**不联网、不用装依赖**，
-适合「题目能直接给字符串、我想在命令行里一把跑完」的场景。
-每个脚本所在目录都有同名 `.bat`，双击即可运行（会提示你拖入文件或输入内容）。
-
-| 脚本 | 什么时候用它 |
-| --- | --- |
-| `encscan.py` | 一串字符不知道是什么编码，先让它猜，并自动剥多层 |
-| `bases.py` | 明确是 Base 家族（16/32/58/64/85/91/100），要互转或批量解 |
-| `xor.py` | 怀疑 XOR 加密，要爆破单字节密钥或恢复多字节密钥 |
-| `hashcrack.py` | 拿到一串哈希，要先认算法再撞明文 |
-| `qrcode.py` | 有一张二维码图片要解内容 |
-
-### encscan.py · 编码识别器
-
-```bat
-python -X utf8 encscan.py "ZmxhZ3t0ZXN0fQ=="
-```
-
-- 自动列出可能的编码并给出置信度，再尝试逐层解码直到出现可读文本
-- 用 `--chain` 强制多层剥离，用 `--top` 控制显示几个候选
-- 认不出来时会明说「不确定」，不会硬猜一个错答案
-
-### bases.py · Base 系列互转
-
-```bat
-python -X utf8 bases.py ZmxhZ3tiYXNlNjRfb2t9
-python -X utf8 bases.py ZmxhZ3tiYXNlNjRfb2t9 -d base64
-python -X utf8 bases.py --encode base64 flag{test}
-```
-
-- 支持 Base16/32/58/64/85/91/100
-- 自动识别给的是**置信度**，不是断言；Base32 和 Base58 的字符集有重叠，短密文会歧义
-- 变种题用 `--alphabet` 传自定义字母表
-
-### xor.py · XOR 分析与破解
-
-```bat
-python -X utf8 xor.py 3c363b3d21223528 --hex
-python -X utf8 xor.py 密文.hex --hex --keylen 3
-python -X utf8 xor.py 密文.hex --hex --key KEY
-```
-
-- 单字节 0x00-0xFF 全爆破，按明文可读性排序
-- 多字节用汉明距离猜长度 + 整段爬山恢复密钥
-- 已知明文（如开头是 `flag{`）时用 `--known-plaintext` 反推，这是短密文唯一可靠的办法
-
-### hashcrack.py · 哈希识别与爆破
-
-```bat
-python -X utf8 hashcrack.py 5f4dcc3b5aa765d61d8327deb882cf99
-python -X utf8 hashcrack.py <hash> --builtin
-python -X utf8 hashcrack.py <hash> --mask "flag{?l?l?d?d}"
-```
-
-- 先按长度和格式特征识别算法，再离线撞
-- 内置约 300 条弱口令，也支持外部字典和掩码
-- bcrypt / Argon2 / *-crypt 只识别不爆破（它们是故意设计成慢的）
-
-### qrcode.py · 二维码识别
-
-```bat
-python -X utf8 qrcode.py 题目.png
-python -X utf8 qrcode.py 反色.png --invert
-```
-
-- 纯标准库实现，不依赖 zbar/opencv
-- 支持 PNG/BMP，含 RGB 和调色板 PNG（不支持 JPG）
-- 只做解码，不生成二维码
-- 解码失败会说明原因（找不到定位图案 / 纠错失败 / 比特流不足）
-
 ## 常见陷阱
 
 1. **Base64 的 `=` 不一定在结尾**：URL-safe Base64 用 `-_` 替代 `+/`，CyberChef 选 `From Base64` 时注意勾 `Alphabet`。
@@ -195,10 +79,6 @@ python -X utf8 qrcode.py 反色.png --invert
 3. **凯撒不知道位移多少**：直接用 `ROT13 Brute Force`，输出里挑可读的那条。
 4. **多层编码不要跳步**：每解一层看一眼输出，跳步容易把中间结果当成最终答案。
 5. **中文乱码先试 GBK**：CyberChef 的 `Decode text` 操作里可切字符集。
-6. **短密文的 XOR 别指望自动解**：密钥长 3、密文只有 24 字节时，每列只有 8 个字节，
-   逐列统计里正确密钥字节连前 5 名都排不进。这种题必须用 `--known-plaintext` 或 `--keylen` 辅助。
-7. **哈希长度不等于算法**：32 位 hex 可能是 MD5、NTLM 或 MD4，64 位可能是 SHA256、SHA3-256
-   或 Keccak-256。撞不出来时换个 `--algo` 再试，别断定工具坏了。
 
 ## 下一步
 
@@ -209,13 +89,104 @@ python -X utf8 qrcode.py 反色.png --invert
 
 | 工具 | 版本 | 一句话说明 |
 | --- | --- | --- |
+| [Base 系列编解码](#bases) | 1.0 | Base16/32/58/64/85/91/100 一键互转，还能自动识别一串密文是哪种 Base。 |
 | [CyberChef](#cyberchef) | 11.5.0 | 「网络瑞士军刀」：300+ 操作，离线单页，Magic 自动识别编码并链式解码。 |
-| [encscan](#encscan) | 1.0 | 编码识别器，猜编码并自动剥多层。 |
-| [bases](#bases) | 1.0 | Base16/32/58/64/85/91/100 互转与识别。 |
-| [xor](#xor) | 1.0 | XOR 单字节爆破与多字节密钥恢复。 |
-| [hashcrack](#hashcrack) | 1.0 | 哈希识别与离线爆破（弱口令/字典/掩码）。 |
-| [qrcode](#qrcode) | 1.0 | 纯标准库二维码解码器（只解不生成）。 |
+| [编码识别器](#encscan) | 1.0 | 扔一串看不懂的字符，列出最可能的编码并自动多层链式解码。 |
+| [哈希识别与爆破](#hashcrack) | 1.0 | 先认出这串哈希是什么算法，再用内置弱口令表/字典/掩码把它撞出来，全程离线。 |
+| [二维码识别](#qrcode) | 1.0 | 纯标准库的二维码解码器，不依赖 zbar/opencv，能从 PNG/BMP 里解出内容。 |
+| [XOR 分析与破解](#xor) | 1.0 | 单字节爆破、多字节密钥恢复、已知明文攻击，用词表和 flag{} 结构自动判断明文。 |
 
+> 本分类有 5 个工具可以直接在图形界面里跑：选中卡片 → 把文件拖进窗口 → 点「▶ 运行」→ 看输出。每个工具的「界面里怎么跑」一节列出了它的全部预设。
+
+---
+
+<a id="bases"></a>
+
+## Base 系列编解码 · bases.py
+
+**版本**：1.0  
+**类型**：script  
+**位置**：`02-编码识别/scripts/bases.py`
+
+> Base16/32/58/64/85/91/100 一键互转，还能自动识别一串密文是哪种 Base。
+
+### 什么时候用
+
+看到一串只有字母数字的密文（尤其以 = 结尾、或只有 0-9a-zA-Z 没有 +/），不知道是哪种 Base，或者要批量解码。
+
+### 怎么用
+
+**先让脚本自己认**
+
+1. python -X utf8 bases.py ZmxhZ3tiYXNlNjRfb2t9
+2. 脚本会列出每种 Base 的置信度，排第一的就是最可能的
+3. 置信度不是 1.0 时说明有歧义（比如 Base32 和 Base58 的字符集有重叠），看第二名
+
+**确认了就指定解码**
+
+```
+python -X utf8 bases.py ZmxhZ3tiYXNlNjRfb2t9 -d base64
+```
+
+**编码**
+
+```
+python -X utf8 bases.py --encode base64 flag{test}
+```
+
+**处理文件**
+
+```
+python -X utf8 bases.py -f 密文.txt -d base32 -o 明文.bin
+```
+
+**换自定义字母表（Base64 变种题）**
+
+1. python -X utf8 bases.py 密文 -d base64 --alphabet 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+2. 标准表是 A-Za-z0-9+/，题目常把表打乱，用 --alphabet 传入题目给的表
+
+### 参数速查
+
+| 参数 | 说明 |
+| --- | --- |
+| `-d / --decode` | 指定解码方式：base16/base32/base58/base64/base85/base91/base100 |
+| `--encode` | 编码，后面跟方式名 |
+| `--alphabet` | 自定义字母表（变种题必用） |
+| `-f / --file` | 从文件读输入 |
+| `-o / --output` | 写到文件 |
+| `--all` | 把所有能解的 Base 都解一遍 |
+
+### 界面里怎么跑
+
+Base 家族全家桶。不确定用哪种就先跑「自动探测」。
+
+把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
+
+接受：`.txt`  `.bin`  `.dat`  `.b64`  `.hex`
+
+「运行方式」下拉里的预设：
+
+| 运行方式 | 说明 |
+| --- | --- |
+| 自动探测（推荐） | `-f {file}` |
+| Base64 解码 | `-d b64 -f {file}` |
+| Base32 解码 | `-d b32 -f {file}` |
+| Base58 解码 | `-d b58 -f {file}` |
+| Base85 解码 | `-d b85 -f {file}` |
+| 列出全部字母表 | `--list（不需要文件）` |
+
+> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
+
+### 踩坑提醒
+
+- 自动识别只是给置信度，不是断言。Base32（A-Z2-7）和 Base58（去掉 0OIl）字符集有重叠，短密文经常两个都像；Base64 和 Base58 也是。密文越长越准，几个字符的别信排序。
+- Base64 的 = 补位会被脚本容忍（自动补齐），但 Base32 的补位规则不同，解出来长度不对时先检查是不是漏了 =。
+- Base91 和 Base100 不是标准库的，是脚本自己实现的。Base100 用 emoji 编码，粘贴时如果被聊天软件吃掉字符会直接解不出来——遇到 emoji 题先用文件传，别复制粘贴。
+- 解码结果是二进制时脚本会提示「不是文本」，这时候要用 -o 存成文件再用 filetype.py 看真实类型，别当文本硬看。
+
+### 下一步
+
+编码识别器 → XOR 分析与破解
 
 ---
 
@@ -267,23 +238,45 @@ Magic（自动识别） / From Charcode / URL Decode / From HTML Entity
 
 <a id="encscan"></a>
 
-## encscan · 编码识别器
+## 编码识别器 · encscan.py
 
+**版本**：1.0  
 **类型**：script  
 **位置**：`02-编码识别/scripts/encscan.py`
 
-> 猜一串字符用的是什么编码，并尝试逐层解码直到出现可读文本。
+> 扔一串看不懂的字符，列出最可能的编码并自动多层链式解码。
 
 ### 什么时候用
 
-题目直接给了一串字符串（不是文件），不知道是什么编码，又懒得开 CyberChef。
+拿到一串 base64/hex/摩斯/凯撒样式的字符串，不确定是什么编码时。
 
 ### 怎么用
 
-```bat
-python -X utf8 encscan.py "ZmxhZ3t0ZXN0fQ=="
-python -X utf8 encscan.py -f 密文.txt --chain
+**直接给字符串**
+
 ```
+python -X utf8 encscan.py "SGVsbG8="
+```
+
+**从文件读**
+
+```
+python -X utf8 encscan.py -f 密文.txt
+```
+
+**只看链式解码**
+
+```
+python -X utf8 encscan.py --deep "5L2g5aW9"
+```
+
+### 参数速查
+
+| 参数 | 说明 |
+| --- | --- |
+| `-f` | 从文件读取（自动去掉 BOM） |
+| `--deep` | 只做多层链式解码 |
+| `--top N` | 显示前 N 个候选（默认 5） |
 
 ### 界面里怎么跑
 
@@ -295,103 +288,255 @@ python -X utf8 encscan.py -f 密文.txt --chain
 
 > 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
 
+### 踩坑提醒
+
+- 凯撒/栅栏这类靠自然语言判断的只能给候选，不能保证对
+- 摩斯码依赖分隔符，点划被改写就认不出
+- 文件带 BOM 会让 base64/hex 的字符集判定直接失败（脚本已自动剥掉）
+
+### 下一步
+
+CyberChef → Base 系列编解码 → XOR 分析与破解
+
+---
+
+<a id="hashcrack"></a>
+
+## 哈希识别与爆破 · hashcrack.py
+
+**版本**：1.0  
+**类型**：script  
+**位置**：`02-编码识别/scripts/hashcrack.py`
+
+> 先认出这串哈希是什么算法，再用内置弱口令表/字典/掩码把它撞出来，全程离线。
+
+### 什么时候用
+
+题目给了一串 32/40/64/128 位十六进制要还原明文；或者拿到 /etc/shadow、Windows SAM 里的哈希要撞密码。
+
+### 怎么用
+
+**先只识别**
+
+1. python -X utf8 hashcrack.py 5f4dcc3b5aa765d61d8327deb882cf99
+2. 脚本按长度和格式特征给出候选算法，并说明判据
+3. 长度 32 的会明确提示「无法只凭长度区分 MD5/NTLM/MD4」
+
+**用内置弱口令表撞**
+
+```
+python -X utf8 hashcrack.py 5f4dcc3b5aa765d61d8327deb882cf99 --builtin
+```
+
+**用外部字典**
+
+```
+python -X utf8 hashcrack.py <hash> -w rockyou.txt
+```
+
+**掩码穷举（知道格式）**
+
+```
+python -X utf8 hashcrack.py <hash> --mask 'flag{?l?l?d?d}'
+```
+
+**只识别不爆破 / 看支持的算法**
+
+1. python -X utf8 hashcrack.py <hash> --identify
+2. python -X utf8 hashcrack.py --list-algos
+
 ### 参数速查
 
 | 参数 | 说明 |
 | --- | --- |
-| `--chain` | 强制逐层剥离，直到解不动为止 |
-| `--top` | 显示前 N 个候选，默认 5 |
-| `-f` | 从文件读输入 |
-
-### 踩坑提醒
-
-- 置信度低时（< 0.5）说明这串字符太短或有歧义，看第二名
-- 它是「识别 + 试探解码」，不是密码分析；真正的加密它认不出来
-
----
-
-<a id="bases"></a>
-
-## bases · Base 系列编解码
-
-**类型**：script  
-**位置**：`02-编码识别/scripts/bases.py`
-
-> Base16/32/58/64/85/91/100 一键互转，还能自动识别是哪种 Base。
-
-### 什么时候用
-
-明确知道是 Base 家族，要精确解码或编码；或者变种题要传自定义字母表。
-
-### 怎么用
-
-```bat
-python -X utf8 bases.py ZmxhZ3tiYXNlNjRfb2t9
-python -X utf8 bases.py ZmxhZ3tiYXNlNjRfb2t9 -d base64
-python -X utf8 bases.py --encode base32 flag{test}
-python -X utf8 bases.py 密文 -d base64 --alphabet "自定义表"
-```
+| `--builtin` | 用内置弱口令表（约 300 条常用口令，含 flag/ctf/key 一类） |
+| `-w / --wordlist` | 外部字典文件，每行一个候选 |
+| `--mask` | 掩码穷举：?l 小写 ?u 大写 ?d 数字 ?s 符号 ?a 全部 ?b 小写+数字 ?h 小写hex ?H 大写hex ?x 混合hex |
+| `--algo` | 只按指定算法试 |
+| `--limit` | 字典最多试 N 条 |
+| `--identify` | 只识别不爆破 |
+| `--list-algos` | 列出支持的算法 |
+| `--quiet` | 只输出结果 |
 
 ### 界面里怎么跑
 
-Base 家族全家桶。不确定用哪种就先跑「自动探测」。
+粘贴哈希值即可。先识别类型，再按类型爆破。
 
-把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
-
-接受：`.txt`  `.bin`  `.dat`  `.b64`  `.hex`
+选中后在「输入内容」框里填数据，点「▶ 运行」。
 
 「运行方式」下拉里的预设：
 
 | 运行方式 | 说明 |
 | --- | --- |
-| 自动探测（推荐） | `-f {file}` |
-| Base64 解码 | `-d b64 -f {file}` |
-| Base32 解码 | `-d b32 -f {file}` |
-| Base58 解码 | `-d b58 -f {file}` |
-| Base85 解码 | `-d b85 -f {file}` |
-| 列出全部字母表 | `--list（不需要文件）` |
+| 识别哈希类型 | `--identify {text}` |
+| 内置弱口令爆破 | `{text} --builtin` |
+| 掩码穷举（掩码填 ?d?d?d?d） | `{text} --mask {mask}` |
+| 列出支持的算法 | `--list-algos` |
 
 > 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
+
+### 踩坑提醒
+
+- 掩码组合数上限 500 万，超过直接拒绝。?a 是 62 个字符，?a?a?a?a?a 就有 9.1 亿，别手滑写长了——先算组合数再跑。
+- bcrypt / Argon2 / MD5-crypt / SHA256-crypt / SHA512-crypt / PBKDF2 / SSHA 只做识别，不爆破。这些是故意设计成慢哈希的，纯 Python 撞一条要几百毫秒，跑字典等于等一天；请用 hashcat / john 配 GPU。
+- 32 位十六进制无法只凭长度区分 MD5 / NTLM / MD4，脚本默认三个都试。如果三个都撞不出来，可能是带盐的 MD5（md5($salt.$pass)），本工具不处理带盐格式。
+- NTLM 是 MD4(UTF-16LE(密码))，标准库没有 MD4，脚本自带了一份纯 Python 实现（已用 RFC 1320 的 6 个标准向量验证）。但纯 Python MD4 比 hashlib 慢很多，字典超过 10 万条时会明显变慢。
+- 内置弱口令表是「小而精」，只有约 300 条，覆盖的是 CTF 最常见的弱口令。真实场景请用 rockyou.txt（1400 万条），但纯 Python 跑完要很久。
+- 识别只是候选，不是断言。看到 SHA256 也可能是 SHA3-256 或 Keccak-256——三者对同一输入输出不同，撞不出来时用 --algo 换一个再试。
+
+### 下一步
+
+编码识别器
+
+---
+
+<a id="qrcode"></a>
+
+## 二维码识别 · qrcode.py
+
+**版本**：1.0  
+**类型**：script  
+**位置**：`02-编码识别/scripts/qrcode.py`
+
+> 纯标准库的二维码解码器，不依赖 zbar/opencv，能从 PNG/BMP 里解出内容。
+
+### 什么时候用
+
+题目给了一张二维码图片要解内容，但环境里没装扫码库；或者要确认二维码里到底藏了什么（含原始码字）。
+
+### 怎么用
+
+**解一张二维码图片**
+
+1. python -X utf8 qrcode.py 题目.png
+2. 会打印定位图案、版本、纠错级别、掩码编号，最后给出解出的内容
+3. PNG 和 BMP 都支持，含 RGB/RGBA 和调色板 PNG
+
+**黑底白码（反色图）**
+
+```
+python -X utf8 qrcode.py 反色.png --invert
+```
+
+**二值化阈值不对时手动指定**
+
+```
+python -X utf8 qrcode.py 模糊.png --threshold 128
+```
+
+**看原始码字（调试纠错问题）**
+
+```
+python -X utf8 qrcode.py 题目.png --hex
+```
+
+**打印模块矩阵（确认采样是否正确）**
+
+```
+python -X utf8 qrcode.py 题目.png --dump
+```
 
 ### 参数速查
 
 | 参数 | 说明 |
 | --- | --- |
-| `-d / --decode` | 指定解码方式 |
-| `--encode` | 编码，后面跟方式名 |
-| `--alphabet` | 自定义字母表（变种题必用） |
-| `-f / -o` | 文件输入 / 输出 |
-| `--all` | 把所有能解的 Base 都解一遍 |
+| `file` | PNG 或 BMP 图片路径（位置参数） |
+| `--dump` | 打印二值化后的模块矩阵，用于确认采样有没有错位 |
+| `--invert` | 强制反色，处理黑底白码的图 |
+| `--threshold` | 手动二值化阈值 0-255，默认自动 |
+| `--hex` | 打印原始数据码字，用于判断纠错是否失败 |
+
+### 界面里怎么跑
+
+二维码/条码解码，纯标准库，不需要 zbar。
+
+把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
+
+接受：`.png`  `.bmp`
+
+「运行方式」下拉里的预设：
+
+| 运行方式 | 说明 |
+| --- | --- |
+| 解码 | `{file}` |
+| 解码并打印模块矩阵 | `{file} --dump` |
+| 反色后解码（黑底白码） | `{file} --invert` |
+| 解码失败时看码字 | `{file} --hex` |
+
+> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
 
 ### 踩坑提醒
 
-- Base32（A-Z2-7）和 Base58 字符集有重叠，短密文两个都像
-- Base100 用 emoji 编码，粘贴时被聊天软件吃掉字符就解不出来，用文件传
-- 解出二进制时用 `-o` 存文件，再用 `filetype.py` 看真实类型
+- 本工具只做解码，不生成二维码。要生成请用 CyberChef 的 Generate QR Code 操作或在线工具。
+- 容量有硬上限：版本 1-L 的字节模式只能放 17 字节。内容超了会报「比特流不足（需要 8 位，剩余 4 位）」，这不是 bug——这个报错说明定位、版本、纠错级别都解对了，只是内容长度超出了该版本容量，出题人用了更大版本或更高级别。
+- 解码依赖图片清晰。手机拍的、有透视变形或反光的照片大概率解不出来，先裁正放大；实在不行用手机扫码器转成文本。
+- 彩色二维码（RGB/RGBA）支持，但要求前景背景对比明显，低对比度会二值化失败。
+- 调色板 PNG（colortype 3）支持，但调色板里的透明色会被当背景，可能吃掉部分模块。
+- 只支持 PNG 和 BMP，不接受 JPG。JPG 有损压缩会破坏模块边界，请先转成 PNG。
+
+### 下一步
+
+Base 系列编解码
 
 ---
 
 <a id="xor"></a>
 
-## xor · XOR 分析与破解
+## XOR 分析与破解 · xor.py
 
+**版本**：1.0  
 **类型**：script  
 **位置**：`02-编码识别/scripts/xor.py`
 
-> 单字节爆破、多字节密钥恢复、已知明文攻击，自动判断明文可读性。
+> 单字节爆破、多字节密钥恢复、已知明文攻击，用词表和 flag{} 结构自动判断明文。
 
 ### 什么时候用
 
-拿到一段二进制或 hex，怀疑是 XOR（可打印率不低但读不通、高频字节重复出现）。
+拿到一段二进制或 hex，怀疑是 XOR 加密（特征：可打印率不低但读不通、高频字节重复出现），要恢复明文或密钥。
 
 ### 怎么用
 
-```bat
-python -X utf8 xor.py 3c363b3d21223528 --hex
-python -X utf8 xor.py 密文.hex --hex --keylen 3
-python -X utf8 xor.py 密文.hex --hex --key KEY
-python -X utf8 xor.py 密文.hex --hex --known-plaintext "flag{"
+**直接丢进去，让它自己判断**
+
+1. python -X utf8 xor.py 3c363b3d21223528 --hex
+2. 先做单字节 0x00-0xFF 全爆破，按明文可读性排序
+3. 如果单字节就解出完整 flag{...}，直接收尾；否则继续推测多字节密钥长度
+
+**已知密钥长度**
+
 ```
+python -X utf8 xor.py 密文.hex --hex --keylen 3
+```
+
+**已知密钥直接解**
+
+```
+python -X utf8 xor.py 密文.hex --hex --key KEY
+```
+
+**已知明文攻击（知道开头是 flag{）**
+
+```
+python -X utf8 xor.py 密文.hex --hex --known-plaintext 'flag{'
+```
+
+**从文件读**
+
+```
+python -X utf8 xor.py -f 密文.bin --keylen 8
+```
+
+### 参数速查
+
+| 参数 | 说明 |
+| --- | --- |
+| `--hex` | 输入按十六进制解析（允许空格、0x、\x 分隔） |
+| `-f / --file` | 从文件读二进制输入 |
+| `--key` | 直接用这个密钥解密 |
+| `--keylen` | 指定密钥长度，跳过自动推测 |
+| `--known-plaintext` | 已知明文片段，反推密钥 |
+| `--top` | 单字节爆破显示前 N 个，默认 10 |
+| `--raw` | 输出原始字节，不做可打印过滤 |
 
 ### 界面里怎么跑
 
@@ -413,149 +558,17 @@ XOR 爆破。需要密钥/明文/长度的预设，请在下框填对应内容�
 
 > 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
 
-### 参数速查
-
-| 参数 | 说明 |
-| --- | --- |
-| `--hex` | 输入按十六进制解析 |
-| `-f / --file` | 从文件读二进制 |
-| `--key` | 直接用这个密钥解密 |
-| `--keylen` | 指定密钥长度 |
-| `--known-plaintext` | 已知明文片段，反推密钥 |
-| `--top` | 单字节爆破显示前 N 个 |
-
 ### 踩坑提醒
 
-- **短密文的多字节恢复不可靠**，这是数学限制：密钥长 3、密文 24 字节时每列只有 8 个字节，
-  正确密钥字节连前 5 名都排不进。脚本靠「假设明文以 flag{ 开头」才救得回来。
-- 明文不是 flag{} 开头时，短密文请手动用 `--keylen` + `--known-plaintext`
-- 长密钥（如 12）常是过度拟合，脚本会做奥卡姆剃刀约简，但只在密钥严格周期重复时生效
-- 明文是纯二进制（图片/压缩片段）时所有候选分数都低，别信排序，改用已知明文攻击
+- 短密文的多字节密钥恢复不可靠，这是数学限制不是 bug。密钥长 3、密文只有 24 字节时，每列只有 8 个字节，逐列统计里正确密钥字节连前 5 名都排不进（实测 0x4B/0x45/0x59 全部落榜）。脚本靠「假设明文以 flag{ 开头」反推种子才救得回来——所以如果明文不是 flag{} 开头，短密文很可能解不出，请手动用 --keylen 配合 --known-plaintext。
+- 自动推测的「最可能」不是保证。脚本会同时列出前几名，如果第一名的明文读着别扭、第二名反而通顺，就用 --keylen 指定长度重跑。
+- 长度 12 之类的长密钥经常是过度拟合：它用更长的周期去拟合同一段明文，分数可能只比真密钥低 0.1。脚本会做奥卡姆剃刀约简（能约成更短周期且解密结果不变就用短的），但约简只在密钥严格周期重复时生效。
+- 打分器认的是英文和 UTF-8/GBK 中文。如果明文是纯二进制（图片、压缩包片段），所有候选分数都会很低，这时候别信排序，改用已知明文攻击。
+- gb18030 能把几乎任意二进制解成一串汉字，所以中文打分器加了「常用字占比」判据（GB2312 一级字库）。生僻字多的结果会被判成噪声——这是故意的，否则随机数据会拿到高分。
 
----
+### 下一步
 
-<a id="hashcrack"></a>
-
-## hashcrack · 哈希识别与爆破
-
-**类型**：script  
-**位置**：`02-编码识别/scripts/hashcrack.py`
-
-> 先认出哈希是什么算法，再用弱口令表/字典/掩码撞出来，全程离线。
-
-### 什么时候用
-
-题目给一串 32/40/64/128 位 hex 要还原明文；或拿到 shadow、SAM 里的哈希要撞密码。
-
-### 怎么用
-
-```bat
-python -X utf8 hashcrack.py 5f4dcc3b5aa765d61d8327deb882cf99
-python -X utf8 hashcrack.py <hash> --builtin
-python -X utf8 hashcrack.py <hash> -w rockyou.txt
-python -X utf8 hashcrack.py <hash> --mask "flag{?l?l?d?d}"
-python -X utf8 hashcrack.py --list-algos
-```
-
-### 界面里怎么跑
-
-粘贴哈希值即可。先识别类型，再按类型爆破。
-
-选中后在「输入内容」框里填数据，点「▶ 运行」。
-
-「运行方式」下拉里的预设：
-
-| 运行方式 | 说明 |
-| --- | --- |
-| 识别哈希类型 | `--identify {text}` |
-| 内置弱口令爆破 | `{text} --builtin` |
-| 掩码穷举（掩码填 ?d?d?d?d） | `{text} --mask {mask}` |
-| 列出支持的算法 | `--list-algos` |
-
-> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
-
-### 参数速查
-
-| 参数 | 说明 |
-| --- | --- |
-| `--builtin` | 内置弱口令表（约 300 条） |
-| `-w / --wordlist` | 外部字典 |
-| `--mask` | 掩码穷举：`?l` 小写 `?u` 大写 `?d` 数字 `?a` 全部 |
-| `--algo` | 只按指定算法试 |
-| `--limit` | 字典最多试 N 条 |
-| `--identify` | 只识别不爆破 |
-
-### 踩坑提醒
-
-- 掩码组合数上限 500 万，超过直接拒绝；`?a?a?a?a?a` 就有 9.1 亿，别写长了
-- bcrypt / Argon2 / *-crypt / PBKDF2 / SSHA 只识别不爆破（它们是故意慢的），
-  这类请用 hashcat/john 配 GPU
-- 32 位 hex 无法只凭长度区分 MD5/NTLM/MD4，脚本默认三个都试
-- NTLM 需要 MD4，标准库没有，脚本自带纯 Python 实现（已用 RFC 1320 向量验证），
-  但比 hashlib 慢很多，字典超 10 万条会明显变慢
-
----
-
-<a id="qrcode"></a>
-
-## qrcode · 二维码识别
-
-**类型**：script  
-**位置**：`02-编码识别/scripts/qrcode.py`
-
-> 纯标准库的二维码解码器，不依赖 zbar/opencv，能从 PNG/BMP 里解出内容。
-
-### 什么时候用
-
-题目给了一张二维码图片要解内容，但环境里没装扫码库；或者要确认二维码里到底藏了什么。
-
-### 怎么用
-
-```bat
-python -X utf8 qrcode.py 题目.png
-python -X utf8 qrcode.py 反色.png --invert
-python -X utf8 qrcode.py 模糊.png --threshold 128
-python -X utf8 qrcode.py 题目.png --hex
-```
-
-### 界面里怎么跑
-
-二维码/条码解码，纯标准库，不需要 zbar。
-
-把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
-
-接受：`.png`  `.bmp`
-
-「运行方式」下拉里的预设：
-
-| 运行方式 | 说明 |
-| --- | --- |
-| 解码 | `{file}` |
-| 解码并打印模块矩阵 | `{file} --dump` |
-| 反色后解码（黑底白码） | `{file} --invert` |
-| 解码失败时看码字 | `{file} --hex` |
-
-> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
-
-### 参数速查
-
-| 参数 | 说明 |
-| --- | --- |
-| `file` | PNG 或 BMP 图片路径（位置参数） |
-| `--dump` | 打印二值化后的模块矩阵，用于确认采样有没有错位 |
-| `--invert` | 强制反色，处理黑底白码的图 |
-| `--threshold` | 手动二值化阈值 0-255，默认自动 |
-| `--hex` | 打印原始数据码字，用于判断纠错是否失败 |
-
-### 踩坑提醒
-
-- **本工具只做解码，不生成二维码。** 要生成请用 CyberChef 的 Generate QR Code 操作
-- 容量有硬上限：版本 1-L 字节模式只能放 17 字节。18 字节的内容报
-  「比特流不足（需要 8 位，剩余 4 位）」不是 bug，是内容超了版本 1 的容量
-- 只支持 PNG 和 BMP，**不接受 JPG**（有损压缩会破坏模块边界，先转 PNG）
-- 手机拍的、有透视变形或反光的照片大概率解不出来，先裁正放大
-- 彩色二维码支持，但要求对比明显；低对比度会二值化失败
-- 调色板 PNG 里有透明色时，透明区会被当背景，可能吃掉部分模块
+编码识别器 → Base 系列编解码
 
 ---
 

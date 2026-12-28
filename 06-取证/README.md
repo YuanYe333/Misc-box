@@ -14,17 +14,28 @@
 ## 1. binwalk：结构扫描
 
 ```powershell
-.\binwalk\binwalk.bat 题目.bin          # 签名扫描（看有几个文件）
-.\binwalk\binwalk.bat -e 题目.bin       # 自动提取
-.\binwalk\binwalk.bat -E 题目.bin       # 熵分析（找加密/压缩段）
-.\binwalk\binwalk.bat -A 题目.bin       # 找可执行代码段
+.\binwalk\binwalk.bat 题目.bin                    # 签名扫描（看有几个文件）
+.\binwalk\binwalk.bat -e -C 输出目录 题目.bin      # 自动提取（产物落到输出目录）
+.\binwalk\binwalk.bat -e -M -C 输出目录 题目.bin   # 递归提取（提取物里还有嵌套）
+.\binwalk\binwalk.bat -E 题目.bin                  # 熵分析（找加密/压缩段）
+.\binwalk\binwalk.bat -A 题目.bin                  # 找可执行代码段
 ```
 
 **熵分析怎么读**：熵接近 8.0 = 加密或已压缩；熵接近 0 = 全零填充。
 熵图上的突变点往往就是文件边界。
 
-⚠️ `-e` 的提取依赖外部工具（7z、dd），Windows 上部分规则会失败。
-**失败时用 foremost 兜底，不是工具坏了。**
+⚠️ 界面里必须选 **「扫描并自动提取」** 这个预设；选「扫描签名」只会列出结构、不产出文件。
+
+**Windows 上的提取能力边界**（本机已适配）：
+
+| 类型 | 能不能解出来 | 用什么 |
+| --- | --- | --- |
+| gzip / zlib / lzma | ✅ | binwalk 内置 python 插件 |
+| zip / tar / xz / bz2 / 7z / rar / iso / cab | ✅ | 7-Zip、JDK 的 `jar`、Windows 自带 `tar` |
+| squashfs / cramfs / jffs2 / ubifs / yaffs | ❌ 只能雕刻 | 需要 Linux 专用工具，换 WSL 或 foremost 兜底 |
+
+提取规则由 `binwalk\_winconfig\binwalk\config\extract.conf` 提供（`binwalk.bat` 用
+`XDG_CONFIG_HOME` 指过去），不要去改 site-packages 里那份 Linux 规则。
 
 ## 2. foremost：文件雕刻
 
@@ -91,7 +102,7 @@ vol -f memory.raw -o 输出目录 windows.filescan
 
 ## 常见陷阱
 
-1. **binwalk -e 失败 ≠ 工具坏**：Windows 上提取规则依赖 7z/dd，失败换 foremost。
+1. **binwalk 提取不出 squashfs/cramfs/jffs2**：Linux 专用解包器 Windows 上没有，只能雕刻，换 foremost 或 WSL。
 2. **foremost 输出目录必须空**：否则直接报错退出。
 3. **Volatility 首次跑某系统版本要下载符号表**：需要网络，离线环境要预置 symbols。
 4. **`vol` 报 `unable to open database file`**：`%APPDATA%` 不可写，用工具箱的启动 bat（已把缓存指到 `_box\cache`）。
@@ -107,13 +118,15 @@ vol -f memory.raw -o 输出目录 windows.filescan
 | 工具 | 版本 | 一句话说明 |
 | --- | --- | --- |
 | [binwalk](#binwalk) | 2.3.4 | 文件签名扫描、自动提取嵌套文件、熵分析找加密/压缩段。 |
+| [NTFS 已删除文件枚举](#deleted) | 1.0 | 直接解析 $MFT，列出已删除但记录还在的文件名/大小/时间。 |
 | [foremost](#foremost) | 1.5.7 | 按文件头尾雕刻恢复，比 binwalk -e 更激进的 carve 工具。 |
+| [十六进制查看器](#hexview) | 1.0 | 看字节、跳偏移、搜十六进制/文本，带 ASCII 侧栏。 |
+| [元数据体检/清除](#metawipe) | 1.0 | 挖出 JPEG/PNG/GIF 里的 EXIF/GPS/注释/缩略图，并可无损清除。 |
+| [增强版 strings](#strings) | 1.0 | 同时扫 ASCII/UTF-8/UTF-16LE/BE 四种编码，支持正则过滤。 |
+| [文件时间线](#timeline) | 1.0 | 把目录下所有文件的 mtime/atime/ctime 汇总成一条可排序时间线。 |
 | [Volatility 3](#volatility3) | 2.28.2 | 内存镜像取证事实标准：进程、网络连接、注册表、凭据、文件系统全可挖。 |
-| [NTFS 已删除文件枚举](#deleted) | 1.0 | 分析已删除文件痕迹与可恢复性。 |
-| [十六进制查看器](#hexview) | 1.0 | 带 ASCII 侧栏的十六进制查看器，支持跳转与搜索。 |
-| [元数据体检/清除](#metawipe) | 1.0 | 读/清元数据，检查 GPS、作者、注释等隐藏字段。 |
-| [增强版 strings](#strings) | 1.0 | 增强版 strings，同时抓 ASCII/UTF-8/UTF-16LE/BE。 |
-| [文件时间线](#timeline) | 1.0 | 按时间戳排序文件，重建操作时间线，可导出 CSV。 |
+
+> 本分类有 8 个工具可以直接在图形界面里跑：选中卡片 → 把文件拖进窗口 → 点「▶ 运行」→ 看输出。每个工具的「界面里怎么跑」一节列出了它的全部预设。
 
 ---
 
@@ -157,6 +170,15 @@ vol -f memory.raw -o 输出目录 windows.filescan
 .\binwalk\binwalk.bat -A 题目.bin
 ```
 
+### 参数速查
+
+| 参数 | 说明 |
+| --- | --- |
+| `-e` | 自动提取（产物在本次运行的输出目录） |
+| `-E` | 熵分析 |
+| `-A` | 找 CPU 架构签名 |
+| `-D` | 自定义签名类型 |
+
 ### 界面里怎么跑
 
 文件签名扫描、自动提取、熵分析。
@@ -169,28 +191,87 @@ vol -f memory.raw -o 输出目录 windows.filescan
 | --- | --- |
 | 扫描签名 | `{file}` |
 | 熵分析 | `-E {file}` |
-| 扫描并自动提取 | `-e {file}` |
+| 扫描并自动提取 | `-e -C {outdir} {file}` |
+| 递归提取（-e -M） | `-e -M -C {outdir} {file}` |
+| 显示提取规则命中情况（-v） | `-e -v -C {outdir} {file}` |
 
 > 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
+
+### 踩坑提醒
+
+- 必须用 binwalk.bat（自带 UTF-8 环境 + 已修好 Windows 下 -e 的崩溃）
+- 装在独立虚拟环境 binwalk/Scripts/python.exe，不要 pip 装进系统 Python
+- -e 的外部解包器已改为本机的 7-Zip / jar / tar；产物落在本次运行输出目录，不在 binwalk 目录
+- squashfs/cramfs/jffs2 等 Linux 固件文件系统在 Windows 上只能雕刻、不能解包，需要时用 foremost 兜底
+
+### 下一步
+
+foremost
+
+---
+
+<a id="deleted"></a>
+
+## NTFS 已删除文件枚举 · deleted.py
+
+**版本**：1.0  
+**类型**：script  
+**位置**：`06-取证/scripts/deleted.py`
+
+> 直接解析 $MFT，列出已删除但记录还在的文件名/大小/时间。
+
+### 什么时候用
+
+取证要查「这个盘上原来有什么、被删了什么」。
+
+### 怎么用
+
+**读卷（需管理员）**
+
+```
+python -X utf8 deleted.py --drive D
+```
+
+**解析 MFT 镜像**
+
+```
+python -X utf8 deleted.py --mft MFT.dd --csv 已删除.csv
+```
 
 ### 参数速查
 
 | 参数 | 说明 |
 | --- | --- |
-| `-e` | 自动提取（结果在 _题目.bin.extracted/） |
-| `-E` | 熵分析 |
-| `-A` | 找 CPU 架构签名 |
-| `-D` | 自定义签名类型 |
+| `--drive` | 盘符，如 D（需管理员权限） |
+| `--mft` | MFT 镜像文件 |
+| `--csv` | 输出 CSV |
+| `--all` | 连在用的记录一起列出 |
+
+### 界面里怎么跑
+
+NTFS 已删除文件枚举。直接读盘需要管理员权限，拖 MFT 镜像则不用。
+
+把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
+
+「运行方式」下拉里的预设：
+
+| 运行方式 | 说明 |
+| --- | --- |
+| 从 MFT 镜像枚举（拖文件） | `--mft {file}` |
+| 从 MFT 镜像导出 CSV | `--mft {file} --csv {outdir}/deleted.csv` |
+| 读某个盘的 MFT（填盘符，需管理员） | `--drive {text}` |
+
+> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
 
 ### 踩坑提醒
 
-- 必须用 binwalk.bat（自带 UTF-8 环境，能处理中文路径）
-- 装在独立虚拟环境 binwalk/Scripts/python.exe，不要 pip 装进系统 Python
-- -e 依赖外部工具（7z/dd），Windows 上部分规则失败，失败时用 foremost 兜底
+- --drive 需要管理员权限，否则明确报错
+- 只列出记录，不恢复数据；能否恢复取决于数据簇是否被覆盖
+- 只支持 NTFS，FAT/exFAT 不适用
 
 ### 下一步
 
-foremost
+Volatility 3 → foremost
 
 ---
 
@@ -229,6 +310,15 @@ cd D:\杂项工具\foremost
 .\foremost.exe -t jpg,png,gif -i 题目.bin -o 输出目录
 ```
 
+### 参数速查
+
+| 参数 | 说明 |
+| --- | --- |
+| `-t` | 文件类型（all/jpg/png/gif/pdf/zip...） |
+| `-i` | 输入文件或设备 |
+| `-o` | 输出目录（必须不存在或为空） |
+| `-T` | 带时间戳的子目录 |
+
 ### 界面里怎么跑
 
 按文件头尾雕刻恢复。binwalk 失败时兜底，产物在输出目录的 zip/png 等子目录里。
@@ -245,15 +335,6 @@ cd D:\杂项工具\foremost
 
 > 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
 
-### 参数速查
-
-| 参数 | 说明 |
-| --- | --- |
-| `-t` | 文件类型（all/jpg/png/gif/pdf/zip...） |
-| `-i` | 输入文件或设备 |
-| `-o` | 输出目录（必须不存在或为空） |
-| `-T` | 带时间戳的子目录 |
-
 ### 踩坑提醒
 
 - 必须在 foremost 自己目录下跑，要读同目录 foremost.conf
@@ -263,6 +344,280 @@ cd D:\杂项工具\foremost
 ### 下一步
 
 binwalk
+
+---
+
+<a id="hexview"></a>
+
+## 十六进制查看器 · hexview.py
+
+**版本**：1.0  
+**类型**：script  
+**位置**：`06-取证/scripts/hexview.py`
+
+> 看字节、跳偏移、搜十六进制/文本，带 ASCII 侧栏。
+
+### 什么时候用
+
+要确认某个偏移是什么、搜 flag 在哪、改文件头前先看一眼。
+
+### 怎么用
+
+**看开头**
+
+```
+python -X utf8 hexview.py 文件.bin
+```
+
+**跳偏移看一段**
+
+```
+python -X utf8 hexview.py 文件.bin -o 0x100 -n 512
+```
+
+**搜字节/文本**
+
+```
+python -X utf8 hexview.py 文件.bin -s 504b0304
+```
+
+### 参数速查
+
+| 参数 | 说明 |
+| --- | --- |
+| `-o` | 起始偏移（支持 0x100） |
+| `-n` | 显示字节数（默认 256） |
+| `-s` | 搜索十六进制字节串 |
+| `-t` | 搜索文本（UTF-8 与 UTF-16LE 都试） |
+
+### 界面里怎么跑
+
+十六进制查看。要搜东西就在下框填十六进制串或文本。
+
+把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
+
+「运行方式」下拉里的预设：
+
+| 运行方式 | 说明 |
+| --- | --- |
+| 看开头 512 字节 | `{file} -n 512` |
+| 看全部 | `{file} -n 1048576` |
+| 搜十六进制串 | `{file} -s {text}` |
+| 搜文本 | `{file} -t {text}` |
+
+> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
+
+### 踩坑提醒
+
+- 只读，不能改字节（改字节请用专门的编辑器）
+- 超大文件搜索会全量读入内存
+
+### 下一步
+
+增强版 strings
+
+---
+
+<a id="metawipe"></a>
+
+## 元数据体检/清除 · metawipe.py
+
+**版本**：1.0  
+**类型**：script  
+**位置**：`06-取证/scripts/metawipe.py`
+
+> 挖出 JPEG/PNG/GIF 里的 EXIF/GPS/注释/缩略图，并可无损清除。
+
+### 什么时候用
+
+怀疑图片藏了 GPS/设备信息/内嵌缩略图，或发图前要去隐私。
+
+### 怎么用
+
+**体检**
+
+```
+python -X utf8 metawipe.py 图片.jpg
+```
+
+**清除并另存**
+
+```
+python -X utf8 metawipe.py 图片.jpg --strip -o 干净.jpg
+```
+
+### 参数速查
+
+| 参数 | 说明 |
+| --- | --- |
+| `--strip` | 清除元数据（需配 -o） |
+| `-o` | 清除后另存为这个文件 |
+| `--force` | 允许覆盖已存在的输出文件 |
+
+### 界面里怎么跑
+
+元数据体检。默认只读体检，要清除会另存副本。
+
+把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
+
+接受：`.jpg`  `.jpeg`  `.png`  `.tif`  `.tiff`  `.pdf`  `.docx`  `.xlsx`
+
+「运行方式」下拉里的预设：
+
+| 运行方式 | 说明 |
+| --- | --- |
+| 体检（只读） | `{file}` |
+| 清除并另存副本 | `{file} --strip -o {outdir}/{stem}_clean{ext}` |
+
+> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
+
+### 踩坑提醒
+
+- EXIF 里的缩略图常是原图副本，能还原被裁剪掉的内容
+- --strip 只删元数据段不动图像数据，所以画质无损
+- 不处理 HEIC/RAW/PDF（这些用 exiftool）
+
+---
+
+<a id="strings"></a>
+
+## 增强版 strings · strings.py
+
+**版本**：1.0  
+**类型**：script  
+**位置**：`06-取证/scripts/strings.py`
+
+> 同时扫 ASCII/UTF-8/UTF-16LE/BE 四种编码，支持正则过滤。
+
+### 什么时候用
+
+在内存转储、PE、图片里找 flag；系统 strings 只认 ASCII 会漏一半。
+
+### 怎么用
+
+**全编码扫描**
+
+```
+python -X utf8 strings.py 文件.bin
+```
+
+**正则过滤**
+
+```
+python -X utf8 strings.py 文件.bin -r "flag\{.*\}"
+```
+
+**只看 UTF-16 + 带偏移**
+
+```
+python -X utf8 strings.py 文件.bin --enc utf16 --with-offset
+```
+
+### 参数速查
+
+| 参数 | 说明 |
+| --- | --- |
+| `-m` | 最短字符串长度（默认 4） |
+| `-r` | 只输出匹配这个正则的 |
+| `--enc` | all/ascii/utf16/utf16be/cjk |
+| `--with-offset` | 显示每条的字节偏移 |
+
+### 界面里怎么跑
+
+增强版 strings，支持 UTF-16 与 CJK。
+
+把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
+
+「运行方式」下拉里的预设：
+
+| 运行方式 | 说明 |
+| --- | --- |
+| 全部编码 | `{file}` |
+| 只看 UTF-16LE | `{file} --enc utf16` |
+| 只看中文 | `{file} --enc cjk` |
+| 带偏移 | `{file} --with-offset` |
+
+> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
+
+### 踩坑提醒
+
+- 只提取连续可打印字符，被拆散的数据要先解密/解压
+- UTF-16 数据不一定 2 字节对齐，脚本两种相位都扫
+- 不处理 GBK 等双字节编码
+
+### 下一步
+
+十六进制查看器 → Volatility 3
+
+---
+
+<a id="timeline"></a>
+
+## 文件时间线 · timeline.py
+
+**版本**：1.0  
+**类型**：script  
+**位置**：`06-取证/scripts/timeline.py`
+
+> 把目录下所有文件的 mtime/atime/ctime 汇总成一条可排序时间线。
+
+### 什么时候用
+
+要还原「先创建了哪个、后来改了什么」的操作顺序。
+
+### 怎么用
+
+**按修改时间排序**
+
+```
+python -X utf8 timeline.py 目录
+```
+
+**按访问时间**
+
+```
+python -X utf8 timeline.py 目录 --sort atime
+```
+
+**限时间区间 + 导出 CSV**
+
+```
+python -X utf8 timeline.py 目录 --since 2026-01-01 --csv 时间线.csv
+```
+
+### 参数速查
+
+| 参数 | 说明 |
+| --- | --- |
+| `--sort` | mtime/atime/ctime |
+| `--since/--until` | 时间区间过滤 |
+| `--csv` | 导出 CSV 便于 Excel 分析 |
+
+### 界面里怎么跑
+
+文件系统时间线，按 mtime/ctime/atime 排序。拖目录或文件都可以。
+
+把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
+
+「运行方式」下拉里的预设：
+
+| 运行方式 | 说明 |
+| --- | --- |
+| 按修改时间排序 | `{file}` |
+| 按创建时间排序 | `{file} --sort ctime` |
+| 导出 CSV | `{file} --csv {outdir}/timeline.csv` |
+
+> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
+
+### 踩坑提醒
+
+- Windows 的 ctime 是「创建时间」，Linux 上是「inode 变更时间」，含义不同
+- 不解析 NTFS 的双时间戳（那要直接读 MFT，见 deleted.py）
+- 时间戳可被程序伪造，不能作为唯一证据
+
+### 下一步
+
+NTFS 已删除文件枚举 → Volatility 3
 
 ---
 
@@ -330,6 +685,16 @@ vol -f memory.raw windows.dumpfiles --virtaddr 0x...
 vol -f memory.raw windows.registry.hivelist
 ```
 
+### 参数速查
+
+| 参数 | 说明 |
+| --- | --- |
+| `-f` | 内存镜像文件 |
+| `-o` | 输出目录 |
+| `--cache-path` | 符号缓存目录（默认 APPDATA） |
+| `-u / --offline` | 允许/禁止联网下载符号表 |
+| `--parallelism` | 并行模式 processes/threads/off |
+
 ### 界面里怎么跑
 
 内存取证。先 windows.info 确认镜像类型，再换插件。
@@ -351,16 +716,6 @@ vol -f memory.raw windows.registry.hivelist
 
 > 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
 
-### 参数速查
-
-| 参数 | 说明 |
-| --- | --- |
-| `-f` | 内存镜像文件 |
-| `-o` | 输出目录 |
-| `--cache-path` | 符号缓存目录（默认 APPDATA） |
-| `-u / --offline` | 允许/禁止联网下载符号表 |
-| `--parallelism` | 并行模式 processes/threads/off |
-
 ### 踩坑提醒
 
 - 首次跑某系统版本会自动下载符号表，需要网络；离线环境要预置 symbols
@@ -373,323 +728,5 @@ binwalk
 
 ---
 
-
-<a id="deleted"></a>
-
-## NTFS 已删除文件枚举 · deleted.py
-
-**类型**：script  
-**位置**：`06-取证/scripts/deleted.py`
-
-> 直接解析 $MFT，列出已删除但记录还在的文件名/大小/时间。
-
-### 什么时候用
-
-取证要查「这个盘上原来有什么、被删了什么」。
-
-### 怎么用
-
-**读卷（需管理员）**
-
-```bat
-python -X utf8 deleted.py --drive D
-```
-
-**解析 MFT 镜像**
-
-```bat
-python -X utf8 deleted.py --mft MFT.dd --csv 已删除.csv
-```
-
-### 界面里怎么跑
-
-NTFS 已删除文件枚举。直接读盘需要管理员权限，拖 MFT 镜像则不用。
-
-把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
-
-「运行方式」下拉里的预设：
-
-| 运行方式 | 说明 |
-| --- | --- |
-| 从 MFT 镜像枚举（拖文件） | `--mft {file}` |
-| 从 MFT 镜像导出 CSV | `--mft {file} --csv {outdir}/deleted.csv` |
-| 读某个盘的 MFT（填盘符，需管理员） | `--drive {text}` |
-
-> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
-
-### 参数速查
-
-| 参数 | 说明 |
-| --- | --- |
-| `--drive` | 盘符，如 D（需管理员权限） |
-| `--mft` | MFT 镜像文件 |
-| `--csv` | 输出 CSV |
-| `--all` | 连在用的记录一起列出 |
-
-### 踩坑提醒
-
-- --drive 需要管理员权限，否则明确报错
-- 只列出记录，不恢复数据；能否恢复取决于数据簇是否被覆盖
-- 只支持 NTFS，FAT/exFAT 不适用
-
----
-
-<a id="hexview"></a>
-
-## 十六进制查看器 · hexview.py
-
-**类型**：script  
-**位置**：`06-取证/scripts/hexview.py`
-
-> 看字节、跳偏移、搜十六进制/文本，带 ASCII 侧栏。
-
-### 什么时候用
-
-要确认某个偏移是什么、搜 flag 在哪、改文件头前先看一眼。
-
-### 怎么用
-
-**看开头**
-
-```bat
-python -X utf8 hexview.py 文件.bin
-```
-
-**跳偏移看一段**
-
-```bat
-python -X utf8 hexview.py 文件.bin -o 0x100 -n 512
-```
-
-**搜字节/文本**
-
-```bat
-python -X utf8 hexview.py 文件.bin -s 504b0304
-```
-
-### 界面里怎么跑
-
-十六进制查看。要搜东西就在下框填十六进制串或文本。
-
-把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
-
-「运行方式」下拉里的预设：
-
-| 运行方式 | 说明 |
-| --- | --- |
-| 看开头 512 字节 | `{file} -n 512` |
-| 看全部 | `{file} -n 1048576` |
-| 搜十六进制串 | `{file} -s {text}` |
-| 搜文本 | `{file} -t {text}` |
-
-> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
-
-### 参数速查
-
-| 参数 | 说明 |
-| --- | --- |
-| `-o` | 起始偏移（支持 0x100） |
-| `-n` | 显示字节数（默认 256） |
-| `-s` | 搜索十六进制字节串 |
-| `-t` | 搜索文本（UTF-8 与 UTF-16LE 都试） |
-
-### 踩坑提醒
-
-- 只读，不能改字节（改字节请用专门的编辑器）
-- 超大文件搜索会全量读入内存
-
----
-
-<a id="metawipe"></a>
-
-## 元数据体检/清除 · metawipe.py
-
-**类型**：script  
-**位置**：`06-取证/scripts/metawipe.py`
-
-> 挖出 JPEG/PNG/GIF 里的 EXIF/GPS/注释/缩略图，并可无损清除。
-
-### 什么时候用
-
-怀疑图片藏了 GPS/设备信息/内嵌缩略图，或发图前要去隐私。
-
-### 怎么用
-
-**体检**
-
-```bat
-python -X utf8 metawipe.py 图片.jpg
-```
-
-**清除并另存**
-
-```bat
-python -X utf8 metawipe.py 图片.jpg --strip -o 干净.jpg
-```
-
-### 界面里怎么跑
-
-元数据体检。默认只读体检，要清除会另存副本。
-
-把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
-
-接受：`.jpg`  `.jpeg`  `.png`  `.tif`  `.tiff`  `.pdf`  `.docx`  `.xlsx`
-
-「运行方式」下拉里的预设：
-
-| 运行方式 | 说明 |
-| --- | --- |
-| 体检（只读） | `{file}` |
-| 清除并另存副本 | `{file} --strip -o {outdir}/{stem}_clean{ext}` |
-
-> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
-
-### 参数速查
-
-| 参数 | 说明 |
-| --- | --- |
-| `--strip` | 清除元数据（需配 -o） |
-| `-o` | 清除后另存为这个文件 |
-| `--force` | 允许覆盖已存在的输出文件 |
-
-### 踩坑提醒
-
-- EXIF 里的缩略图常是原图副本，能还原被裁剪掉的内容
-- --strip 只删元数据段不动图像数据，所以画质无损
-- 不处理 HEIC/RAW/PDF（这些用 exiftool）
-
----
-
-<a id="strings"></a>
-
-## 增强版 strings · strings.py
-
-**类型**：script  
-**位置**：`06-取证/scripts/strings.py`
-
-> 同时扫 ASCII/UTF-8/UTF-16LE/BE 四种编码，支持正则过滤。
-
-### 什么时候用
-
-在内存转储、PE、图片里找 flag；系统 strings 只认 ASCII 会漏一半。
-
-### 怎么用
-
-**全编码扫描**
-
-```bat
-python -X utf8 strings.py 文件.bin
-```
-
-**正则过滤**
-
-```bat
-python -X utf8 strings.py 文件.bin -r "flag\{.*\}"
-```
-
-**只看 UTF-16 + 带偏移**
-
-```bat
-python -X utf8 strings.py 文件.bin --enc utf16 --with-offset
-```
-
-### 界面里怎么跑
-
-增强版 strings，支持 UTF-16 与 CJK。
-
-把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
-
-「运行方式」下拉里的预设：
-
-| 运行方式 | 说明 |
-| --- | --- |
-| 全部编码 | `{file}` |
-| 只看 UTF-16LE | `{file} --enc utf16` |
-| 只看中文 | `{file} --enc cjk` |
-| 带偏移 | `{file} --with-offset` |
-
-> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
-
-### 参数速查
-
-| 参数 | 说明 |
-| --- | --- |
-| `-m` | 最短字符串长度（默认 4） |
-| `-r` | 只输出匹配这个正则的 |
-| `--enc` | all/ascii/utf16/utf16be/cjk |
-| `--with-offset` | 显示每条的字节偏移 |
-
-### 踩坑提醒
-
-- 只提取连续可打印字符，被拆散的数据要先解密/解压
-- UTF-16 数据不一定 2 字节对齐，脚本两种相位都扫
-- 不处理 GBK 等双字节编码
-
----
-
-<a id="timeline"></a>
-
-## 文件时间线 · timeline.py
-
-**类型**：script  
-**位置**：`06-取证/scripts/timeline.py`
-
-> 把目录下所有文件的 mtime/atime/ctime 汇总成一条可排序时间线。
-
-### 什么时候用
-
-要还原「先创建了哪个、后来改了什么」的操作顺序。
-
-### 怎么用
-
-**按修改时间排序**
-
-```bat
-python -X utf8 timeline.py 目录
-```
-
-**按访问时间**
-
-```bat
-python -X utf8 timeline.py 目录 --sort atime
-```
-
-**限时间区间 + 导出 CSV**
-
-```bat
-python -X utf8 timeline.py 目录 --since 2026-01-01 --csv 时间线.csv
-```
-
-### 界面里怎么跑
-
-文件系统时间线，按 mtime/ctime/atime 排序。拖目录或文件都可以。
-
-把文件拖进窗口，或点拖放区选文件，然后点「▶ 运行」。
-
-「运行方式」下拉里的预设：
-
-| 运行方式 | 说明 |
-| --- | --- |
-| 按修改时间排序 | `{file}` |
-| 按创建时间排序 | `{file} --sort ctime` |
-| 导出 CSV | `{file} --csv {outdir}/timeline.csv` |
-
-> 输出会实时刷在下方面板，跑出来的文件在 `_box\work\runs\<时间戳>_<工具id>\`，点「📂 输出目录」直接打开。
-
-### 参数速查
-
-| 参数 | 说明 |
-| --- | --- |
-| `--sort` | mtime/atime/ctime |
-| `--since/--until` | 时间区间过滤 |
-| `--csv` | 导出 CSV 便于 Excel 分析 |
-
-### 踩坑提醒
-
-- Windows 的 ctime 是「创建时间」，Linux 上是「inode 变更时间」，含义不同
-- 不解析 NTFS 的双时间戳（那要直接读 MFT，见 deleted.py）
-- 时间戳可被程序伪造，不能作为唯一证据
-
----
 
 ← 返回 [工具箱总览](../README.md)

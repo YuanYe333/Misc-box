@@ -11,6 +11,10 @@ CTF 里最常见的第一个坑就是「扩展名骗人」：一个叫 `flag.txt
 本脚本按文件头魔数（magic bytes）识别真实类型，并和扩展名做对比，
 明确告诉你「它是什么」「它叫什么名字」「两者是否一致」。
 
+还能识别「文件头前几个字节被删掉」的残缺文件：例如 PNG 开头少了前两个
+字节 89 50，直接看魔数会认不出来；脚本会结合剩余签名和后面的 IHDR 块
+结构判断它是残缺 PNG，并提示应该在开头补回哪几个字节。
+
 用法
 ====
     python -X utf8 filetype.py 可疑文件
@@ -21,6 +25,8 @@ CTF 里最常见的第一个坑就是「扩展名骗人」：一个叫 `flag.txt
 ========
     * 魔数是「开头几个字节」，精心构造的文件可以让它撒谎；
     * 不带文件头的格式（纯文本、shellcode）只能靠启发式；
+    * 残缺文件只识别「开头被截掉少量字节」的常见情况（PNG 缺 1~4 字节、
+      JPEG 缺首个 FF）；脚本只提示怎么补，不会自动修改文件；
     * 分卷压缩包（.z01/.z02）的魔数和主包不同，已单独处理。
 """
 
@@ -137,6 +143,50 @@ def sniff(blob):
     return hits
 
 
+def sniff_damaged(blob):
+    """文件头前几个字节缺失时的兜底识别。
+
+    返回 [(类型名, 说明, 修复建议)]。只在 sniff() 完全没命中时调用。
+    目前处理：
+      * PNG 文件头缺前 1~4 字节（如少了 89 50），用剩余签名 + IHDR 块结构确认；
+      * JPEG 文件头缺首个 FF（开头为 D8 FF + 合法标记）。
+    """
+    hits = []
+
+    # --- PNG：签名上前 k 个字节被删，但 IHDR 仍然紧跟其后 ---
+    png_sig = b"\x89PNG\r\n\x1a\n"
+    for k in range(1, 5):
+        tail = png_sig[k:]
+        if blob.startswith(tail):
+            ihdr_off = len(tail) + 4      # 跳过 IHDR 块的长度字段
+            if (ihdr_off + 4 <= len(blob)
+                    and blob[ihdr_off:ihdr_off + 4] == b"IHDR"
+                    and ihdr_off >= 4
+                    and blob[ihdr_off - 4:ihdr_off] == b"\x00\x00\x00\x0d"):
+                missing = png_sig[:k]
+                hits.append((
+                    "PNG",
+                    "PNG 图片（文件头缺少前 %d 字节：%s，后面的 IHDR 块结构正常）"
+                    % (k, missing.hex(" ")),
+                    "在文件开头补回 %s 即可恢复成标准 PNG" % missing.hex(" "),
+                ))
+            break
+
+    # --- JPEG：缺第 1 个 FF，剩下 D8 FF + 常见段标记 ---
+    jpeg_markers = {0xDB, 0xFE}
+    jpeg_markers.update(range(0xC0, 0xD0))   # SOF0..SOF15
+    jpeg_markers.update(range(0xE0, 0xF0))   # APP0..APP15
+    if (len(blob) >= 3 and blob[:2] == b"\xd8\xff"
+            and blob[2] in jpeg_markers):
+        hits.append((
+            "JPEG",
+            "JPEG 图片（文件头缺少第 1 个 FF 字节，开头是 D8 %02X）" % blob[2],
+            "在文件开头补回 ff 即可恢复成标准 JPEG",
+        ))
+
+    return hits
+
+
 def check_consistency(ext, kinds):
     """扩展名与真实类型是否一致。返回 (状态, 说明)。"""
     ext = ext.lower()
@@ -183,8 +233,16 @@ def inspect(path, verbose=True):
         return False
 
     kinds = sniff(blob)
+    damaged = [] if kinds else sniff_damaged(blob)
     ext = p.suffix
-    status, note = check_consistency(ext, kinds)
+    check_kinds = kinds if kinds else [(n, d) for n, d, _h in damaged]
+    status, note = check_consistency(ext, check_kinds)
+    if damaged:
+        dmg_names = "/".join(sorted({n for n, _d, _h in damaged}))
+        if status == "ok":
+            note = "扩展名与疑似类型一致，但文件头缺少前几字节（见下方修复建议）"
+        elif status == "unknown":
+            note = "扩展名未登记；内容疑似 %s（文件头缺字节，见下方修复建议）" % dmg_names
 
     if verbose:
         size = p.stat().st_size
@@ -192,12 +250,21 @@ def inspect(path, verbose=True):
         if kinds:
             for name, desc in kinds[:3]:
                 print("  真实类型: %s  -- %s" % (name, desc))
+        elif damaged:
+            for name, desc, _hint in damaged[:3]:
+                print("  疑似类型: %s  -- %s" % (name, desc))
         else:
             print("  真实类型: 未知（开头 16 字节: %s）" % blob[:16].hex(" "))
+        if damaged:
+            for _name, _desc, hint in damaged[:3]:
+                print("  修复建议: %s" % hint)
         print("  扩展名  : %s" % (ext or "(无)"))
 
         if status == "ok":
-            print("  一致性  : 一致")
+            if damaged:
+                print("  一致性  : 一致（%s）" % note)
+            else:
+                print("  一致性  : 一致")
         elif status == "mismatch":
             print("  一致性  : 【不一致】%s" % note)
             print("            → 建议按真实类型改名再交给工具处理")

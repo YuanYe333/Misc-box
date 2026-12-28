@@ -3,7 +3,7 @@
     "name": "杂项工具箱",
     "name_en": "MiscBox",
     "version": "1.0.0",
-    "updated": "2026-10-24",
+    "updated": "2026-12-25",
     "root": "",
     "description": "CTF 杂项（Misc）一站式工具箱：环境配置、编码识别、隐写、压缩包与文件修复、流量分析、取证、OSINT。",
     "author": "",
@@ -39,7 +39,7 @@
       "index": 4,
       "name": "压缩包与文件修复",
       "icon": "📦",
-      "desc": "伪加密、分卷、嵌套包、口令爆破、文件头修复、哈希提取。",
+      "desc": "伪加密、分卷、嵌套包、口令爆破、已知明文攻击、文件头修复、哈希提取。",
       "guide": "04-压缩包与文件修复/README.md"
     },
     {
@@ -107,7 +107,7 @@
         "kind": "none"
       },
       "summary": "工具箱内自研脚本与 Python 系工具的基础运行时，两个版本并存。",
-      "when": "运行 _脚本/imgsize.py、CyberChef 之外的本地 Python 工具时。",
+      "when": "运行各分类 scripts/ 下的自研 Python 工具、CyberChef 之外的本地 Python 工具时。",
       "usage": [
         {
           "title": "3.14（主运行时，含 Pillow）",
@@ -1243,8 +1243,8 @@
         "kind": "script",
         "target": "03-隐写/scripts/lsb.bat"
       },
-      "summary": "PNG/BMP 最低位提取与写入，自动穷举通道/位平面/位序组合并打分排序，可出位平面图。",
-      "when": "拿到一张图怀疑像素最低位藏了数据，或要把 payload 反向写进图片时。",
+      "summary": "PNG/BMP LSB 提取与写入；自动穷举组合，支持 R1,G0,B2 混位指定与 --bits-auto 混位穷举。",
+      "when": "拿到一张图怀疑像素最低位藏了数据，或题目提示各通道分别藏在不同位（如 R1/G0/B2）时。",
       "usage": [
         {
           "title": "不知道参数时先自动试",
@@ -1253,6 +1253,14 @@
             "脚本会穷举 通道×位平面×位序×布局 并按「像不像明文」打分排序",
             "看排第一的那条后面的「复现」命令，再精确提取"
           ]
+        },
+        {
+          "title": "混位提取（各通道不同位）",
+          "code": "python -X utf8 lsb.py 图.png --bits R1,G0,B2 --bit-order msb --count 64"
+        },
+        {
+          "title": "不知道各通道位号时自动穷举混位",
+          "code": "python -X utf8 lsb.py 图.png --bits-auto"
         },
         {
           "title": "精确提取到文件",
@@ -1277,6 +1285,14 @@
         {
           "flag": "--channel",
           "desc": "R/G/B/A/all/rgba，all 只含 RGB（Stegsolve 习惯）"
+        },
+        {
+          "flag": "--bits",
+          "desc": "混位模式，如 R1,G0,B2：逐像素按列表顺序取各通道指定位；优先于 --channel/--bit/--layout"
+        },
+        {
+          "flag": "--bits-auto",
+          "desc": "自动穷举混位：R/G/B 位号各 0-7 × 位序 lsb/msb × 逐像素 RGB/BGR 顺序（2048 种，抽样打分）"
         },
         {
           "flag": "--bit",
@@ -1308,6 +1324,7 @@
         }
       ],
       "pitfalls": [
+        "无参数自动模式只枚举「各通道用同一个位平面(0/1)」；混位组合要用 --bits 指定，或加 --bits-auto 自动穷举（2048 种，抽样前 512 字节打分，大图约几秒到十几秒）。",
         "--channel all 只含 RGB 不含 Alpha。这是 Stegsolve 的习惯，把 A 混进来会让正常题目直接读不出来；要读 Alpha 用 --channel A 或 rgba。",
         "PNG 只支持 8-bit 非隔行。16-bit PNG 的最低位语义和 8-bit 完全不同（一个像素 16 位），强行按 8-bit 读出来是噪声，脚本会直接报错而不是瞎猜。",
         "调色板 PNG 会先展开成 RGBA 再取位。如果出题人是直接改调色板索引的 LSB，展开后就读不到了——这种题要先用别的方式还原索引。",
@@ -1375,6 +1392,13 @@
               "0",
               "-o",
               "{outdir}/plane0.png"
+            ]
+          },
+          {
+            "title": "混位自动穷举（R/G/B 位号 0-7）",
+            "argv": [
+              "{file}",
+              "--bits-auto"
             ]
           }
         ]
@@ -1521,6 +1545,92 @@
             "argv": [
               "-s",
               "{file}"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "pngzlib",
+      "category": "stego",
+      "name": "PNG 多 zlib 流提取",
+      "name_en": "pngzlib.py",
+      "version": "1.0",
+      "type": "script",
+      "path": "03-隐写/scripts/pngzlib.py",
+      "launch": {
+        "kind": "script",
+        "target": "03-隐写/scripts/pngzlib.bat"
+      },
+      "summary": "从 PNG 的 IDAT 里顺序解出多段 zlib，把隐藏图片/数据还原成文件。",
+      "when": "binwalk 在 PNG 里除 0x29 外还报出 zlib，怀疑 IDAT 中拼接了第二段压缩流时。",
+      "usage": [
+        {
+          "title": "只分析有几段 zlib",
+          "code": "python -X utf8 pngzlib.py 图.png"
+        },
+        {
+          "title": "把隐藏流提取到目录",
+          "code": "python -X utf8 pngzlib.py 图.png -o outdir"
+        },
+        {
+          "title": "覆盖已有产物",
+          "code": "python -X utf8 pngzlib.py 图.png -o outdir --force"
+        }
+      ],
+      "params": [
+        {
+          "flag": "-o, --output",
+          "desc": "输出目录；不给就只分析、不写文件"
+        },
+        {
+          "flag": "--force",
+          "desc": "输出文件已存在时允许覆盖"
+        }
+      ],
+      "pitfalls": [
+        "每张 PNG 在 0x29 附近都会有一段的 zlib（IDAT 像素数据本身），binwalk 报它是正常误报；只有第二段及以后才是异常隐藏流。",
+        "IDAT 分块之间的块头（长度+IDAT）和 4 字节 CRC 不算压缩数据，必须先把所有 IDAT 数据拼起来再解；直接拿文件里 0x105730 处的原始字节去 zlib 解压会失败。",
+        "能不能把隐藏流自动还原成图片，取决于解压长度和每行 filter 字节是否与 IHDR 的宽高/颜色类型匹配；只支持 8-bit 非隔行 PNG，不匹配就只导出原始数据文件。"
+      ],
+      "next": [
+        "binwalk",
+        "pngcheck",
+        "lsb"
+      ],
+      "run": {
+        "kind": "python",
+        "input": "files",
+        "accept": [
+          ".png"
+        ],
+        "multi": false,
+        "argv": [
+          "{file}"
+        ],
+        "intro": "检测 PNG 的 IDAT 里是否拼接了多段 zlib；加 -o 可把隐藏流还原成文件。",
+        "presets": [
+          {
+            "title": "只分析（不写文件）",
+            "argv": [
+              "{file}"
+            ]
+          },
+          {
+            "title": "提取隐藏流到输出目录",
+            "argv": [
+              "{file}",
+              "-o",
+              "{outdir}"
+            ]
+          },
+          {
+            "title": "提取并覆盖旧产物",
+            "argv": [
+              "{file}",
+              "-o",
+              "{outdir}",
+              "--force"
             ]
           }
         ]
@@ -1996,6 +2106,275 @@
       ]
     },
     {
+      "id": "bkcrack",
+      "category": "archive",
+      "name": "bkcrack",
+      "name_en": "bkcrack",
+      "version": "1.7.1",
+      "type": "cli",
+      "path": "bkcrack/bkcrack.exe",
+      "launch": {
+        "kind": "dir",
+        "target": "bkcrack"
+      },
+      "summary": "ZIP 传统加密（ZipCrypto）已知明文攻击：反推内部密钥、解密整包或单条目、改密码、恢复原口令。",
+      "when": "压缩包是真加密（bkcrack -L 显示 ZipCrypto，不是伪加密也不是 AES），并且能拿到至少 8 字节连续已知明文（另一份原文件、已知文件头、或另一个 ZIP 里的条目）时用；比字典/暴力爆破快得多，也不依赖 GPU。",
+      "usage": [
+        {
+          "title": "第 1 步｜列出条目，确认能不能打",
+          "steps": [
+            "把要处理的 .zip 拖进上方「把文件拖到这里」。一次只接一个 ZIP；明文文件不要拖，它的路径在第 2 步的 {plain} 里填",
+            "「运行方式」选「列出 ZIP 条目（先看它）」，点「▶ 运行」",
+            "看输出的 Encryption 列：是 ZipCrypto 才能用 bkcrack；是 AES / AE-1 / AE-2 就换 hashcat（bkcrack 打不了）",
+            "记下 Name 列的条目名，下一步的 {entry} 要原样填它；Compression=Store 的条目最容易做已知明文攻击"
+          ],
+          "code": ".\\bkcrack.exe -L 题目.zip"
+        },
+        {
+          "title": "第 2 步｜已知明文攻击：拿到 Keys",
+          "steps": [
+            "「运行方式」选「已知明文攻击：明文文件（得 Keys）」",
+            "{entry} 填上一步 Name 列的条目名（例：明文.txt；不加引号、不加空格）",
+            "{plain} 填已知明文文件在磁盘上的绝对路径（例：D:\\work\\明文.txt）。点进输入框直接 Ctrl+V 粘贴；路径长时输入框会滚动，按 Home 核对开头、按 End 核对结尾；中文、全角逗号要原样",
+            "点「▶ 运行」，等进度跑完，输出里会出现 Keys: 和三组 8 位十六进制（例：1c288272 60d1c53e fc8c4aa1），依次记为 k1、k2、k3",
+            "什么算「对得上」：Store 条目就是磁盘文件的原始字节；Deflate 条目是压缩后的流（通常要自己用相同方式压一份，或者改打 Store 条目）",
+            "报 Could not find the keys 是条目名、明文或偏移不对（见下方踩坑）；报 not enough contiguous plaintext 是连续已知明文不足 8 字节"
+          ],
+          "code": ".\\bkcrack.exe -C 题目.zip -c 明文.txt -p D:\\work\\明文.txt"
+        },
+        {
+          "title": "第 3 步｜用 Keys 打开压缩包",
+          "steps": [
+            "改密码另存（推荐）：运行方式选「用密钥改密码（-U）」，{k1} {k2} {k3} 依次填上一步的三段 Keys，{newpass} 填新密码 → 运行 → 输出 Wrote unlocked archive.",
+            "点「📂 输出目录」找到 unlocked.zip。用 7-Zip 解压时输入刚设的新密码（不是 Keys，也不是原口令）",
+            "只要某一个条目的内容：运行方式选「用密钥解密单个条目（-d）」，{entry} 填条目名 → 运行 → 输出目录里的 deciphered.bin 就是解密结果",
+            "要去掉密码得到整包副本：选「用密钥解密整包（-D）」。个别异常包会报 Zip error: could not find local file header，那就改用 -U 或 -d",
+            "原始压缩包和明文文件不会被修改；产出都在 _box\\work\\runs\\<时间戳>_bkcrack\\，只保留最近 40 次，要留的及时拷走"
+          ],
+          "code": ".\\bkcrack.exe -C 题目.zip -k 1c288272 60d1c53e fc8c4aa1 -U D:\\work\\unlocked.zip 123456"
+        },
+        {
+          "title": "第 4 步（可选）｜用 Keys 还原原口令",
+          "steps": [
+            "「运行方式」选「用密钥恢复原口令（-r 字符集枚举）」",
+            "填 {k1} {k2} {k3}；{range} 填长度或范围（如 4..8、8、4..、..8）；{charset} 填字符集（如 ?l?d）",
+            "字符集简写：?l 小写字母、?u 大写字母、?d 数字、?s 符号、?a 字母+数字、?p 可打印 ASCII。长度范围越窄越快",
+            "运行后输出 Password: 后面的就是原口令（例：wosimima）",
+            "bkcrack 没有字典模式；口令又长又复杂时枚举会很慢，通常没必要还原口令，直接用 Keys 解密即可"
+          ],
+          "code": ".\\bkcrack.exe -C 题目.zip -k 1c288272 60d1c53e fc8c4aa1 -r 4..8 ?l?d"
+        },
+        {
+          "title": "其他预设｜明文不在开头 / 没有明文文件 / 明文在别的 ZIP",
+          "steps": [
+            "明文在条目内不是从开头开始：选「明文文件 + 偏移（-o）」，多填 {offset}（从 0 起算，可负；先试 0 再调）",
+            "没有明文文件，只知道固定字节：选「十六进制字节（-x）」，{offset} 填起始偏移，{hex} 填十六进制串。至少 8 字节连续（16 个十六进制字符）；例：PNG 固定开头 89504e470d0a1a0a0000000d49484452、偏移 0；ZIP 头 504b0304 只有 4 字节，不够",
+            "已知明文在另一个 ZIP 里：选「明文在另一个 ZIP（-P）」，{plainzip} 填那个 ZIP 的绝对路径，{plainentry} 填明文在其中的条目名",
+            "-x 打的仍是条目解密后的数据：Store 条目是原文件字节，Deflate 条目是压缩流字节；压缩流对不上就先用 7zip 看 Compression 列"
+          ],
+          "code": ".\\bkcrack.exe -C 题目.zip -c 密文条目名 -p D:\\work\\明文.txt -o 12\n.\\bkcrack.exe -C 题目.zip -c 密文条目名 -x 0 89504e470d0a1a0a0000000d49484452"
+        },
+        {
+          "title": "运行页输入框速查（{xxx} 填什么）",
+          "steps": [
+            "{entry}：ZIP 内被攻击的条目名，从 -L 输出的 Name 列原样复制",
+            "{plain}：已知明文文件的绝对路径；{plainzip} + {plainentry}：明文在另一个 ZIP 中",
+            "{offset}：偏移，从 0 起算，可负；{hex}：十六进制已知字节，至少 16 个十六进制字符",
+            "{k1} {k2} {k3}：攻击输出 Keys: 的三组 8 位十六进制，依次对应 X Y Z",
+            "{newpass}：-U 要设置的新密码；{range}：长度或范围（如 4..8）；{charset}：字符集（如 ?l?d）",
+            "这些输入框都是必填的，留空会提示「请先填写：…」；切换运行方式后要重新点「▶ 运行」"
+          ]
+        }
+      ],
+      "params": [
+        {
+          "flag": "-L",
+          "desc": "列出 ZIP 条目与加密方式，先确认是 ZipCrypto"
+        },
+        {
+          "flag": "-C / -c",
+          "desc": "-C 指定加密压缩包，-c 指定其中被攻击的条目名"
+        },
+        {
+          "flag": "-p / -P",
+          "desc": "-p 已知明文文件（磁盘上）；-P 指定另一个 ZIP，-p 则是其中条目名"
+        },
+        {
+          "flag": "-o / -x",
+          "desc": "-o 明文在条目内的偏移；-x 用十六进制直接给已知字节：-x 偏移 十六进制串"
+        },
+        {
+          "flag": "-k",
+          "desc": "三个内部密钥 X Y Z（十六进制），从攻击输出 Keys: 一行复制"
+        },
+        {
+          "flag": "-D / -d",
+          "desc": "-D 解密整包另存；-d 只解密指定条目"
+        },
+        {
+          "flag": "-U",
+          "desc": "用密钥给整包设置新密码：-U 输出包 新密码"
+        },
+        {
+          "flag": "-r",
+          "desc": "由密钥枚举还原口令：-r 长度范围/长度 字符集（如 4..8 ?l?d）"
+        },
+        {
+          "flag": "-b / -l",
+          "desc": "按字符集枚举候选口令 / 限定长度；-r 是二者的简写"
+        }
+      ],
+      "pitfalls": [
+        "只打 ZipCrypto（传统加密）；AES 加密（7-Zip 显示 AES/AE-1/AE-2）用不了，-L 一眼可见",
+        "明文文件不要拖进拖放区（那里只接一个 ZIP，且会被当成被攻击的包）；明文路径填 {plain}。切换运行方式后要重新点「▶ 运行」",
+        "至少需要 8 字节连续已知明文；报 not enough contiguous plaintext 就补 -x 或换一段已知内容",
+        "报 Could not find the keys：多半是明文位置/内容不对（用 -o 调偏移）或不是同一份文件；已知明文是压缩后数据时，喂 deflate 后字节或打 Store 条目",
+        "Keys 是内部密钥（X Y Z），不等于原口令；要原口令用 -r 枚举（bkcrack 没有字典模式）",
+        "-D 个别异常压缩包会报 Zip error: could not find local file header；改用 -U 或 -d 更稳（样本 4.zip 实测）",
+        "运行目录是 _box\\work\\runs\\<时间戳>_bkcrack，-p / -P 的明文路径建议写绝对路径",
+        "产出文件写在运行目录（-D/-U/-d 已自动指到 {outdir}），不会修改原始压缩包"
+      ],
+      "next": [
+        "7zip",
+        "archpr",
+        "john"
+      ],
+      "run": {
+        "kind": "exe",
+        "input": "files",
+        "accept": [
+          ".zip"
+        ],
+        "multi": false,
+        "argv": [
+          "-L",
+          "{file}"
+        ],
+        "intro": "ZIP 已知明文攻击：先 -L 看条目，再用「明文攻击」拿 Keys，最后用「密钥」预设解密/改密码。",
+        "presets": [
+          {
+            "title": "列出 ZIP 条目（先看它）",
+            "argv": [
+              "-L",
+              "{file}"
+            ]
+          },
+          {
+            "title": "已知明文攻击：明文文件（得 Keys）",
+            "argv": [
+              "-C",
+              "{file}",
+              "-c",
+              "{entry}",
+              "-p",
+              "{plain}"
+            ]
+          },
+          {
+            "title": "已知明文攻击：明文文件 + 偏移（-o）",
+            "argv": [
+              "-C",
+              "{file}",
+              "-c",
+              "{entry}",
+              "-p",
+              "{plain}",
+              "-o",
+              "{offset}"
+            ]
+          },
+          {
+            "title": "已知明文攻击：十六进制字节（-x）",
+            "argv": [
+              "-C",
+              "{file}",
+              "-c",
+              "{entry}",
+              "-x",
+              "{offset}",
+              "{hex}"
+            ]
+          },
+          {
+            "title": "已知明文攻击：明文在另一个 ZIP（-P）",
+            "argv": [
+              "-C",
+              "{file}",
+              "-c",
+              "{entry}",
+              "-P",
+              "{plainzip}",
+              "-p",
+              "{plainentry}"
+            ]
+          },
+          {
+            "title": "用密钥解密整包（-D，去掉密码）",
+            "argv": [
+              "-C",
+              "{file}",
+              "-k",
+              "{k1}",
+              "{k2}",
+              "{k3}",
+              "-D",
+              "{outdir}/decrypted.zip"
+            ]
+          },
+          {
+            "title": "用密钥解密单个条目（-d）",
+            "argv": [
+              "-C",
+              "{file}",
+              "-c",
+              "{entry}",
+              "-k",
+              "{k1}",
+              "{k2}",
+              "{k3}",
+              "-d",
+              "{outdir}/deciphered.bin"
+            ]
+          },
+          {
+            "title": "用密钥改密码（-U）",
+            "argv": [
+              "-C",
+              "{file}",
+              "-k",
+              "{k1}",
+              "{k2}",
+              "{k3}",
+              "-U",
+              "{outdir}/unlocked.zip",
+              "{newpass}"
+            ]
+          },
+          {
+            "title": "用密钥恢复原口令（-r 字符集枚举）",
+            "argv": [
+              "-C",
+              "{file}",
+              "-k",
+              "{k1}",
+              "{k2}",
+              "{k3}",
+              "-r",
+              "{range}",
+              "{charset}"
+            ]
+          },
+          {
+            "title": "查看版本（--version）",
+            "argv": [
+              "--version"
+            ],
+            "no_file": true
+          }
+        ]
+      }
+    },
+    {
       "id": "crc32bf",
       "category": "archive",
       "name": "CRC32 反推/修复",
@@ -2090,29 +2469,33 @@
       "category": "archive",
       "name": "伪加密判定",
       "name_en": "fakeenc.py",
-      "version": "1.0",
+      "version": "1.1",
       "type": "script",
       "path": "04-压缩包与文件修复/scripts/fakeenc.py",
       "launch": {
         "kind": "script",
         "target": "04-压缩包与文件修复/scripts/fakeenc.bat"
       },
-      "summary": "判定 ZIP/RAR 是不是伪加密，ZIP 可一键清标志位直接解压。",
-      "when": "压缩包要密码，但怀疑只是标志位被改（CTF 十次有八次是假的）。",
+      "summary": "判定 ZIP/RAR4/RAR5/7Z 的伪加密；ZIP 与 RAR4 可一键清标志位直接解压。",
+      "when": "压缩包要密码，但怀疑只是标志位被改；支持 ZIP/RAR4/RAR5/7Z，RAR5/7Z 只判定不修复。",
       "usage": [
         {
-          "title": "先判定",
+          "title": "先判定（ZIP / RAR / 7z）",
           "code": "python -X utf8 fakeenc.py 可疑.zip"
         },
         {
-          "title": "清除伪加密",
-          "code": "python -X utf8 fakeenc.py 可疑.zip -o 明文.zip"
+          "title": "判定 RAR4 并修复伪加密",
+          "code": "python -X utf8 fakeenc.py 可疑.rar -o 明文.rar"
+        },
+        {
+          "title": "判定 7z（只判定）",
+          "code": "python -X utf8 fakeenc.py 可疑.7z"
         }
       ],
       "params": [
         {
           "flag": "-o",
-          "desc": "清除伪加密后另存（仅 ZIP）"
+          "desc": "清除伪加密后另存（仅 ZIP / RAR4；RAR5、7Z 只判定）"
         },
         {
           "flag": "--force",
@@ -2120,9 +2503,10 @@
         }
       ],
       "pitfalls": [
-        "真加密（数据区确实是密文）无法破解，只报告",
-        "ZIP 的 AES 加密（method 99）不处理",
-        "RAR 只做检测不做修复（改了容易彻底坏掉）"
+        "真加密（数据区确实是密文）无法破解，只报告；RAR5/7Z 加密还要用 7z2john 提哈希后跑 john/hashcat",
+        "RAR5 和 7Z 只判定不自动修复，判定依赖 7z.exe（优先用工具箱自带的）",
+        "RAR4 只处理文件头 LHD_PASSWORD(0x0004) 标志位造假；如果整个头部被加密（MHD_PASSWORD）或数据确实被加密，会判成真加密",
+        "ZIP 的 AES 加密（method 99）不处理"
       ],
       "next": [
         "archpr",
@@ -2134,13 +2518,18 @@
         "input": "files",
         "accept": [
           ".zip",
-          ".rar"
+          ".rar",
+          ".7z",
+          ".gz",
+          ".bz2",
+          ".xz",
+          ".tar"
         ],
         "multi": false,
         "argv": [
           "{file}"
         ],
-        "intro": "伪加密判定。确认是伪加密后再另存修好的副本。",
+        "intro": "伪加密判定（ZIP/RAR4/RAR5/7Z）。确认是伪加密后再另存修好的副本（仅 ZIP/RAR4）。",
         "presets": [
           {
             "title": "只判定",
@@ -2149,7 +2538,7 @@
             ]
           },
           {
-            "title": "判定并另存（清除伪加密）",
+            "title": "判定并另存（清除伪加密，ZIP/RAR4）",
             "argv": [
               "{file}",
               "-o",
@@ -2246,15 +2635,15 @@
       "category": "archive",
       "name": "文件类型识别",
       "name_en": "filetype.py",
-      "version": "1.0",
+      "version": "1.1",
       "type": "script",
       "path": "04-压缩包与文件修复/scripts/filetype.py",
       "launch": {
         "kind": "script",
         "target": "04-压缩包与文件修复/scripts/filetype.bat"
       },
-      "summary": "按魔数判断文件真实类型，并检查扩展名是否骗人。",
-      "when": "拿到可疑文件，第一步就该跑它——CTF 里扩展名几乎不可信。",
+      "summary": "按魔数识别文件真实类型并检查扩展名，还能识别文件头被截断的残缺文件（如 PNG 缺 89 50）。",
+      "when": "拿到可疑文件先跑它；扩展名不可信，或怀疑文件头被删/改了时。",
       "usage": [
         {
           "title": "看单个文件",
@@ -2263,6 +2652,10 @@
         {
           "title": "整目录递归",
           "code": "python -X utf8 filetype.py 题目目录 -r"
+        },
+        {
+          "title": "识别残缺文件（文件头缺字节）",
+          "code": "python -X utf8 filetype.py 残缺的.png"
         }
       ],
       "params": [
@@ -2276,6 +2669,7 @@
         }
       ],
       "pitfalls": [
+        "只对开头被截掉少量字节的常见情况做兜底识别（PNG 缺 1~4 字节、JPEG 缺首个 FF）；缺得更多或中间损坏不会识别，需要 binwalk/filecarve 或手动修复。脚本只给出补字节建议，不会改你的文件。",
         "魔数只是开头几字节，精心构造的文件可以让它撒谎",
         ".txt 里其实是 PNG 是最典型的「扩展名骗人」，脚本会明确报出来",
         "分卷压缩包 .z01/.z02 的魔数和主包不同，已单独处理"
@@ -2293,7 +2687,7 @@
         "argv": [
           "{files}"
         ],
-        "intro": "魔数识别 + 扩展名与真实内容是否一致。"
+        "intro": "魔数识别（含文件头缺字节的残缺文件）+ 扩展名与真实内容是否一致。"
       }
     },
     {
@@ -2434,7 +2828,7 @@
       "category": "archive",
       "name": "Hashcat 面板",
       "name_en": "HashcatPanel",
-      "version": "1.0",
+      "version": "2.1",
       "type": "gui",
       "path": "hashcat面板/程序/HashcatPanel.exe",
       "launch": {
@@ -2442,16 +2836,32 @@
         "target": "hashcat面板/程序/HashcatPanel.exe",
         "workdir": "hashcat面板/程序"
       },
-      "summary": "hashcat 图形外壳：自动识别 -m、内置「压缩包 → 提取哈希」、实时进度与日志。",
-      "when": "不想记 -m 编号、或想一键完成 zip/rar 提取哈希再爆破。",
+      "summary": "hashcat 图形外壳：字典/掩码/纯暴力/混合情景分开，规则中文说明，掩码占位符界面常驻对照表并实时解析，未知长度逐位加长，支持压缩包提取哈希。",
+      "when": "不想记 -m/-a 编号和 --increment 参数、或想一键完成 zip/rar 提取哈希再爆破。",
       "usage": [
         {
-          "title": "破解加密压缩包",
+          "title": "字典破解（先试这个）",
           "steps": [
             "双击 程序/HashcatPanel.exe",
-            "「压缩包」行选 .zip/.rar/.7z",
-            "点「提取哈希」→ 自动调 john 并选好 -m",
-            "选字典 → 「开始破解」→ 「查看结果」"
+            "选 Hash 文件（或选压缩包点「提取哈希」）",
+            "破解情景选「字典破解」，字典文件选 D:\\字典\\06-rockyou\\rockyou.txt",
+            "规则可选「best66：常用小规则集」；点「开始破解」→「查看结果」"
+          ]
+        },
+        {
+          "title": "纯暴力（不知道密码长度）",
+          "steps": [
+            "破解情景选「纯暴力破解（不知道长度，自动逐位加长）」",
+            "勾选字符集（数字/小写/大写/符号/全部），填最小~最大长度",
+            "点「开始破解」——面板自动生成掩码和 --increment 参数"
+          ]
+        },
+        {
+          "title": "掩码（已知格式）",
+          "steps": [
+            "破解情景选「掩码破解（已知格式和长度）」",
+            "掩码填 ?d?d?d?d（4 位数字）或 ?u?l?l?l 等；?d=数字 ?l=小写 ?u=大写 ?s=符号 ?a=全部可打印（输入框下方有对照表，右侧「掩码说明」有完整例子）",
+            "点「开始破解」"
           ]
         }
       ],
@@ -2459,7 +2869,11 @@
       "pitfalls": [
         "程序/ 整个文件夹必须保留，exe 依赖同目录 _internal/",
         "7z 的 7z2john.pl 需 Perl；装了工具箱的 perl 条目即可用",
-        "中文路径会先自动转到临时 ASCII 目录处理"
+        "中文路径会先自动转到临时 ASCII 目录处理",
+        "纯暴力勾选「全部可打印字符」且长度很长时组合数会爆炸，先看界面上的预计组合数再点开始",
+        "规则只改变字典里的词，本身不含密码；「不使用规则」时字典原样尝试",
+        "多文件混合的 ZIP 哈希在 hashcat 里要用 -m 17225（PKZIP Mixed Multi-File）；用 17200/17210 会报 Hash-value exception / No hashes loaded（v2.0 已会自动识别）",
+        "掩码占位符 ?d=数字 ?l=小写字母 ?u=大写字母 ?s=符号 ?a=全部可打印 ?b=任意字节 ??=问号本身，界面有常驻对照表并实时解析；?love 会被读成 ?l + 固定 ove，想固定写 love 就直接写 love"
       ],
       "next": [
         "hashcat",

@@ -308,7 +308,7 @@ EXT_RECOMMEND: dict[str, list[str]] = {
     ".jpeg": ["imgsize", "exiftool", "stegsolve"],
     ".bmp": ["imgsize", "stegsolve", "exiftool"],
     ".gif": ["imgsize", "stegsolve", "exiftool"],
-    ".zip": ["7zip", "archpr", "john", "hashcat"],
+    ".zip": ["7zip", "archpr", "bkcrack", "john", "hashcat"],
     ".rar": ["7zip", "archpr", "john", "hashcat"],
     ".7z": ["7zip", "perl", "archpr", "hashcat"],
     ".pcap": ["tshark"],
@@ -358,7 +358,7 @@ MAGIC_RECOMMEND: list[tuple[bytes, list[str]]] = [
     (b"\x89PNG", ["pngcheck", "imgsize", "stegsolve"]),
     (b"\xff\xd8\xff", ["imgsize", "exiftool"]),
     (b"GIF8", ["imgsize", "stegsolve"]),
-    (b"PK\x03\x04", ["7zip", "archpr", "john"]),
+    (b"PK\x03\x04", ["7zip", "archpr", "bkcrack", "john"]),
     (b"Rar!", ["7zip", "archpr", "john"]),
     (b"7z\xbc\xaf", ["7zip", "perl", "archpr"]),
     (b"\xd4\xc3\xb2\xa1", ["tshark"]),
@@ -371,7 +371,8 @@ def recommend_for_file(tools: list[Tool], file_path: Path) -> list[Tool]:
 
     ⚠️ 图形界面**不再调用**这个函数。用户明确要求不做「自动猜工具」：
     拖进来的文件只会填进当前选中的那个工具。这里保留是因为
-    `_脚本/_new/smoke_core.py` 等外部脚本还在用它做批量检查。
+    `_脚本/_new/smoke_core.py` 等外部脚本过去用它做批量检查；
+    这些一次性脚本已清理，函数本身保留供外部调用。
     """
     by_id = {t.id: t for t in tools}
     ids: list[str] = []
